@@ -8,3 +8,4 @@ build/
 # Precomputed search tables are re-generated on demand (see rubik/tables.py).
 .cache/
 *.html.out
+_site/

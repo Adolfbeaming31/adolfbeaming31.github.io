@@ -1,7 +1,7 @@
 """Integration tests for rubik.server: a real server on a free port, real HTTP.
 
 Business logic is tested in test_api.py; here we only check the thin HTTP layer:
-routing, status codes, content types, size limits and the static whitelist.
+routing, status codes, content types, size limits and the list of site files.
 """
 
 import json
@@ -45,13 +45,17 @@ def test_index_page(base_url):
     assert status == 200 and ctype.startswith("text/html") and body.startswith(b"<!DOCTYPE html>")
 
 
-@pytest.mark.parametrize("name", ["cube_model.js", "renderer3d.js", "app.js", "app.css"])
-def test_static_whitelist(base_url, name):
-    status, _, _ = get(f"{base_url}/static/{name}")
-    assert status == 200
+@pytest.mark.parametrize("name, ctype", [
+    ("cube_model.js", "text/javascript"), ("renderer3d.js", "text/javascript"), ("app.js", "text/javascript"),
+    ("app.css", "text/css"), ("engine/worker.js", "text/javascript"), ("engine/data.js", "text/javascript"),
+])
+def test_site_files_are_served(base_url, name, ctype):
+    # Module workers require a JavaScript MIME type, or the browser refuses to run them.
+    status, served_type, _ = get(f"{base_url}/static/{name}")
+    assert status == 200 and served_type.startswith(ctype)
 
 
-@pytest.mark.parametrize("path", ["/static/../server.py", "/static/secret.txt", "/nope", "/api/nope"])
+@pytest.mark.parametrize("path", ["/static/../server.py", "/static/secret.txt", "/static/engine/package.json", "/nope", "/api/nope"])
 def test_unknown_paths_are_404(base_url, path):
     with pytest.raises(urllib.error.HTTPError) as info:
         get(base_url + path)

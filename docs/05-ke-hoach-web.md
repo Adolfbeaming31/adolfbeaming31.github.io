@@ -90,3 +90,31 @@ giá trị cốt lõi cho người chơi; phòng thí nghiệm phục vụ ngư�
   API được hiển thị bằng `textContent`, không chèn HTML.
 * **Kiểm thử giao diện**: không có trình duyệt tự động trong môi trường → tách logic JS khỏi
   DOM để test bằng Node; phần DOM kiểm tra thủ công theo checklist trong PR.
+
+## 5. Cập nhật: bộ não cũng chạy trong trình duyệt (GitHub Pages)
+
+Kiến trúc ở mục 2 cần một máy chủ Python. Để đưa ứng dụng lên **GitHub Pages** (chỉ phục
+vụ tệp tĩnh), bộ giải được port sang JavaScript (`src/rubik/web/engine/`), mỗi tệp ứng
+với một module Python:
+
+| JavaScript | Python | Vai trò |
+|---|---|---|
+| `cube.js`, `notation.js` | `geometry`, `cube`, `notation` | facelet, ký hiệu |
+| `cubie.js`, `coords.js`, `tables.js` | `cubie`, `coords`, `tables` | cubie, toạ độ, bảng tra |
+| `search.js`, `twophase.js` | `search`, `twophase` | IDA*, hai pha, tối ưu |
+| `cfop.js`, `tutor.js` | `cfop/*`, `tutor` | CFOP, gợi ý |
+| `api.js`, `worker.js` | `api`, `server` | cùng JSON vào/ra; Web Worker thay máy chủ |
+
+Ba nguyên tắc giữ hai bản không lệch nhau:
+
+1. **Dữ kiện chỉ có một nguồn.** Hình học, nước xoay, bộ công thức, thông báo lỗi được
+   `rubik.site` xuất từ Python vào `data.js` lúc build — JS không chép lại.
+2. **Thuật toán port nguyên văn**, cùng thứ tự duyệt nước, nên cùng đầu vào cho cùng đầu
+   ra. Nhờ vậy test có thể so *bằng nhau tuyệt đối*, không chỉ "lời giải hợp lệ".
+3. **Test so khớp** (`tests/test_js_engine.py`) chạy bản JS bằng Node bên cạnh bản Python:
+   nước xoay, parser, đọc cubie, toạ độ, histogram của từng bảng pruning, lời giải tối ưu,
+   bài giảng CFOP từng chữ, gợi ý, thông báo lỗi.
+
+Khác biệt có chủ ý duy nhất là *ngân sách*: JS nhanh hơn ~30 lần nên `tutor.js` chứng minh
+tối ưu tới độ sâu 11 (Python: 8). Bảng tra dựng trong bộ nhớ khoảng 2 giây mỗi lần mở
+trang, trong Web Worker để giao diện không bị đứng.

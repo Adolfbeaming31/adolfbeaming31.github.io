@@ -67,3 +67,10 @@ def test_solve_with_facelets_input(capsys):
 def test_hint(capsys):
     code, out, _ = run(capsys, "hint", "R U R'", "--no-color")
     assert code == 0 and "F2L" in out and "Các nước đầu tiên tối ưu" in out
+
+
+def test_build_site_writes_a_static_site(capsys, tmp_path):
+    code, out, _ = run(capsys, "build-site", str(tmp_path / "site"))
+    assert code == 0 and "site" in out
+    assert (tmp_path / "site" / "index.html").exists()
+    assert (tmp_path / "site" / "static" / "engine" / "data.js").exists()

@@ -1,13 +1,16 @@
 """A small HTTP server for the web app — standard library only.
 
-The server is deliberately *thin*: it maps URLs to the pure functions in
-:mod:`rubik.api`, turns :class:`rubik.api.ApiError` into HTTP 400, and serves a fixed
-whitelist of static files. No business logic lives here.
+The server is deliberately *thin*. It serves the static site of :mod:`rubik.site`
+(the very bytes ``rubik build-site`` writes for GitHub Pages; the page solves in the
+browser with the JavaScript engine), and it maps ``/api/...`` URLs to the pure
+functions in :mod:`rubik.api` for scripts and other programs, turning
+:class:`rubik.api.ApiError` into HTTP 400. No business logic lives here.
 
 Security notes for a toy server that may be reachable from other devices:
 
 * bind to 127.0.0.1 by default; expose it deliberately (e.g. ``tailscale serve``);
-* static files come from a whitelist, so ``/static/../../etc/passwd`` cannot work;
+* files come from the in-memory list of site files, so ``/static/../../etc/passwd``
+  cannot work: there is no file system lookup at all;
 * request bodies are size-limited and must be JSON objects;
 * errors are reported without stack traces.
 """
@@ -19,22 +22,13 @@ import sys
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from typing import Callable
 from urllib.parse import parse_qs, urlparse
 
 from . import api
+from .site import content_type, site_files
 
 MAX_BODY = 16 * 1024
-
-#: URL name -> (package, file name, content type)
-STATIC: dict[str, tuple[str, str, str]] = {
-    "cube_model.js": ("rubik.web", "cube_model.js", "text/javascript; charset=utf-8"),
-    "renderer3d.js": ("rubik.web", "renderer3d.js", "text/javascript; charset=utf-8"),
-    "app.js": ("rubik.web.app", "app.js", "text/javascript; charset=utf-8"),
-    "app_logic.js": ("rubik.web.app", "app_logic.js", "text/javascript; charset=utf-8"),
-    "app.css": ("rubik.web.app", "app.css", "text/css; charset=utf-8"),
-}
 
 GET_ROUTES: dict[str, Callable[[dict], dict]] = {
     "/api/model": lambda q: api.model(),
@@ -76,15 +70,12 @@ class Handler(BaseHTTPRequestHandler):
     # -- GET -------------------------------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802 (name fixed by BaseHTTPRequestHandler)
         url = urlparse(self.path)
-        if url.path in ("/", "/index.html"):
-            html = resources.files("rubik.web.app").joinpath("index.html").read_bytes()
-            return self._send(200, html, "text/html; charset=utf-8")
-        if url.path.startswith("/static/"):
-            entry = STATIC.get(url.path[len("/static/"):])
-            if entry is None:
+        name = "index.html" if url.path == "/" else url.path.lstrip("/")
+        if not name.startswith("api/"):
+            files = site_files()
+            if name not in files:
                 return self._error(404, "không tìm thấy")
-            package, name, ctype = entry
-            return self._send(200, resources.files(package).joinpath(name).read_bytes(), ctype)
+            return self._send(200, files[name], content_type(name))
         route = GET_ROUTES.get(url.path)
         if route is None:
             return self._error(404, "không tìm thấy")

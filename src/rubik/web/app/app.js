@@ -2,12 +2,14 @@
  * app.js — the web app's DOM layer.
  *
  * Responsibilities (and nothing more):
- *   - wire buttons, keys and tabs to the 3D renderer and to the JSON API
+ *   - wire buttons, keys and tabs to the 3D renderer and to the engine
  *   - keep a queue of animated moves so fast taps never overlap
- *   - show API results; every string from the server goes through textContent
+ *   - show engine results; every string goes through textContent
  *
  * The thinking happens elsewhere: CubeModel (cube_model.js), CubeRenderer
- * (renderer3d.js), pure helpers (app_logic.js) and the Python API (rubik/api.py).
+ * (renderer3d.js), pure helpers (app_logic.js) and the solver engine
+ * (engine/*.js, a JavaScript port of the Python package) running in a Web Worker,
+ * so the page needs no server and works on GitHub Pages.
  */
 "use strict";
 {
@@ -15,19 +17,34 @@
   const COLOR_NAMES = { U: "Trắng", D: "Vàng", F: "Xanh lá", B: "Xanh dương", R: "Đỏ", L: "Cam" };
   const FACES = ["U", "R", "F", "D", "L", "B"];
 
-  let DATA = null;          // geometry, moves, colors, solved (from /api/model)
+  let DATA = null;          // geometry, moves, colors, solved (from the engine's "model")
   let view = null;          // CubeRenderer
   const history = new MoveHistory();
   let queue = Promise.resolve();
   let playback = null;      // {start, flat, cursor, stale, playing}
 
   // -- small helpers -------------------------------------------------------------
-  async function api(path, body) {
-    const options = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
-    const response = await fetch(path, options);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
-    return data;
+  // The engine lives in a Web Worker: searching for seconds never freezes the page.
+  // call(name, payload) mirrors the Python API (rubik/api.py) and returns a Promise.
+  const engine = new Worker("static/engine/worker.js", { type: "module" });
+  const pending = new Map();
+  let lastId = 0;
+  engine.onmessage = ({ data }) => {
+    const p = pending.get(data.id);
+    pending.delete(data.id);
+    if (data.error !== undefined) p.reject(new Error(data.error));
+    else p.resolve(data.result);
+  };
+  engine.onerror = (event) => {
+    for (const p of pending.values()) p.reject(new Error("Bộ giải không chạy được: " + (event.message || "lỗi")));
+    pending.clear();
+  };
+  function call(name, payload = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++lastId;
+      pending.set(id, { resolve, reject });
+      engine.postMessage({ id, name, payload });
+    });
   }
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -78,10 +95,10 @@
   async function refreshStage() {
     const chip = $("stageChip");
     try {
-      const s = await api("api/state", { facelets: view.facelets(), cross: crossFace() });
+      const s = await call("state", { facelets: view.facelets(), cross: crossFace() });
       chip.className = "chip" + (s.solved ? " good" : "");
       chip.textContent = !s.valid ? "Khối không hợp lệ" : s.solved ? "Đã giải xong" : `Giai đoạn: ${s.stage}`;
-    } catch (e) { chip.className = "chip bad"; chip.textContent = "Mất kết nối máy chủ"; }
+    } catch (e) { chip.className = "chip bad"; chip.textContent = "Lỗi bộ giải"; }
   }
 
   // -- move pad & keyboard ------------------------------------------------------------
@@ -117,7 +134,7 @@
     await busy($("solve"), "Đang giải…", async () => {
       await queue;
       try {
-        const data = await api("api/solve", { facelets: view.facelets(), method, ll, cross: crossFace() });
+        const data = await call("solve", { facelets: view.facelets(), method, ll, cross: crossFace() });
         showSolution(data);
       } catch (e) { notice(out, e.message, "bad"); }
     });
@@ -221,7 +238,7 @@
     await busy($("hint"), "Đang suy nghĩ…", async () => {
       await queue;
       try {
-        const h = await api("api/hint", { facelets: view.facelets(), cross: crossFace() });
+        const h = await call("hint", { facelets: view.facelets(), cross: crossFace() });
         if (h.stage === "Solved") return notice(out, "Khối đã được giải xong. Bấm “Xáo trộn” để chơi tiếp!", "good");
         const blocks = [el("div", "notice", `Giai đoạn hiện tại: ${h.stage}`)];
         if (h.next_step) {
@@ -285,7 +302,7 @@
   async function checkNet() {
     const out = $("editOut");
     try {
-      const s = await api("api/state", { facelets: editor.join(""), cross: "D" });
+      const s = await call("state", { facelets: editor.join(""), cross: "D" });
       if (!s.valid) return notice(out, s.error, "bad");
       await setState(s.facelets);
       playback = null; $("solveOut").replaceChildren();
@@ -295,7 +312,7 @@
   async function applyScramble() {
     const out = $("editOut");
     try {
-      const s = await api("api/state", { scramble: $("scrambleText").value });
+      const s = await call("state", { scramble: $("scrambleText").value });
       await setState(s.facelets);
       playback = null; $("solveOut").replaceChildren();
       notice(out, "Đã áp dụng công thức lên khối 3D.", "good");
@@ -304,7 +321,7 @@
 
   // -- tab: algorithm library ---------------------------------------------------------------
   async function buildAlgorithms() {
-    const data = await api("api/algorithms");
+    const data = await call("algorithms");
     const sets = $("algSets");
     const show = (group, button) => {
       [...sets.children].forEach((b) => b.setAttribute("aria-pressed", b === button));
@@ -338,7 +355,7 @@
   }
 
   async function start() {
-    DATA = await api("api/model");
+    DATA = await call("model");
     view = new CubeRenderer($("scene"), DATA);
     view.speed = +$("speed").value;
     view.setState(DATA.solved);
@@ -354,7 +371,7 @@
     $("speed").oninput = () => { view.speed = +$("speed").value; };
     $("reset").onclick = () => { setState(DATA.solved); playback = null; $("solveOut").replaceChildren(); };
     $("scramble").onclick = async () => {
-      const s = await api("api/scramble?length=20");
+      const s = await call("scramble", { length: 20 });
       await setState(s.facelets);
       playback = null;
       notice($("solveOut"), "Xáo trộn: " + s.text, "");
@@ -368,6 +385,8 @@
     $("scrambleText").addEventListener("keydown", (e) => { if (e.key === "Enter") applyScramble(); });
     cubeChanged();
     buildAlgorithms().catch((e) => notice($("algCards"), e.message, "bad"));
+    // Build the search tables (~1-2 s) once the first answers are on screen.
+    setTimeout(() => call("warm").catch(() => {}), 800);
   }
 
   start().catch((e) => { $("stageChip").textContent = "Không tải được: " + e.message; });

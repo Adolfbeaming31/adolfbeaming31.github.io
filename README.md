@@ -44,7 +44,26 @@ Trang web gồm: khối 3D xoay được (nút bấm, bàn phím, hoàn tác), *
 ngắn nhất, phát lại từng bước), **Gợi ý**, **Nhập khối** (tô màu khối thật, báo đúng định
 luật bị vi phạm) và **Công thức** (thư viện OLL/PLL có hình).
 
-Chạy lâu dài và chia sẻ trong tailnet (xem `deploy/rubik-tutor.service`):
+Bộ giải chạy **ngay trong trình duyệt**: `rubik/web/engine/*.js` là bản port JavaScript của
+gói Python, chạy trong một Web Worker. Vì vậy trang là **trang tĩnh**, không cần máy chủ:
+
+```bash
+rubik build-site _site                    # xuất trang tĩnh
+python -m http.server -d _site            # thử trên máy: http://localhost:8000
+```
+
+**GitHub Pages:** push lên nhánh `main` của một repo GitHub, rồi bật Settings → Pages →
+Source: "GitHub Actions". Workflow `.github/workflows/pages.yml` chạy toàn bộ test (kể cả
+test so khớp JS với Python) rồi mới xuất bản.
+
+Python vẫn là "nguồn sự thật": dữ kiện (hình học, nước xoay, công thức, thông báo lỗi) được
+xuất từ Python vào `data.js` lúc build; thuật toán được port tay và
+`tests/test_js_engine.py` chứng minh hai bản cho **cùng kết quả** (cùng bài giảng CFOP từng
+chữ, cùng lời giải tối ưu). JS nhanh hơn ~30 lần nên trình duyệt chứng minh được lời giải
+tối ưu tới 11 nước (Python: 8).
+
+Chạy lâu dài và chia sẻ trong tailnet (xem `deploy/rubik-tutor.service`; `rubik serve`
+phục vụ đúng các tệp của trang tĩnh, kèm JSON API `/api/...` cho script):
 
 ```bash
 cp deploy/rubik-tutor.service ~/.config/systemd/user/
@@ -65,6 +84,8 @@ geometry ─► cube (facelet) ─► notation        Bài 1: mô hình hoá tr�
                 │          algorithms, last_layer, solver)
                 │
                 ├─► tutor (gợi ý)   render (terminal)   visual + web/ (3D HTML)
+                │
+                └─► api ─► site ─► web/engine/*.js (bản port JS, chạy trong trình duyệt)
                 └─► cli
 ```
 
