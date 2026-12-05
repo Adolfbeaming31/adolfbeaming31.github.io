@@ -66,7 +66,16 @@ EDGE_FACELETS = tuple(_piece_facelets(n) for n in EDGE_NAMES)
 
 
 class InvalidCube(ValueError):
-    """The stickers do not describe a state reachable by turning faces."""
+    """The stickers do not describe a state reachable by turning faces.
+
+    ``kind`` says *which* law is broken, so a user interface can explain it:
+    ``"colors"`` (a piece with impossible colours), ``"duplicate"``, ``"twist"``,
+    ``"flip"`` or ``"parity"``.
+    """
+
+    def __init__(self, message: str, kind: str = "invalid"):
+        super().__init__(message)
+        self.kind = kind
 
 
 def permutation_parity(perm: tuple[int, ...]) -> int:
@@ -156,11 +165,11 @@ class CubieCube:
             # Twist = where the U/D-coloured sticker is.
             twist = next((k for k in range(3) if colours[k] in "UD"), None)
             if twist is None:
-                raise InvalidCube(f"corner at {CORNER_NAMES[pos]} has no U/D sticker: {colours}")
+                raise InvalidCube(f"corner at {CORNER_NAMES[pos]} has no U/D sticker: {colours}", "colors")
             # Read the colours starting from the U/D sticker, in the common rotational order.
             ordered = "".join(colours[(twist + k) % 3] for k in range(3))
             if ordered not in CORNER_NAMES:
-                raise InvalidCube(f"corner at {CORNER_NAMES[pos]} has impossible colours {colours}")
+                raise InvalidCube(f"corner at {CORNER_NAMES[pos]} has impossible colours {colours}", "colors")
             cp.append(CORNER_NAMES.index(ordered))
             co.append(twist)
 
@@ -174,7 +183,7 @@ class CubieCube:
                 ep.append(EDGE_NAMES.index(b + a))
                 eo.append(1)
             else:
-                raise InvalidCube(f"edge at {EDGE_NAMES[pos]} has impossible colours {a}{b}")
+                raise InvalidCube(f"edge at {EDGE_NAMES[pos]} has impossible colours {a}{b}", "colors")
 
         return cls(tuple(cp), tuple(co), tuple(ep), tuple(eo))
 
@@ -195,15 +204,15 @@ class CubieCube:
     def verify(self) -> None:
         """Raise :class:`InvalidCube` unless this state is reachable by face turns."""
         if sorted(self.cp) != list(range(8)):
-            raise InvalidCube("some corner appears twice (or is missing)")
+            raise InvalidCube("some corner appears twice (or is missing)", "duplicate")
         if sorted(self.ep) != list(range(12)):
-            raise InvalidCube("some edge appears twice (or is missing)")
+            raise InvalidCube("some edge appears twice (or is missing)", "duplicate")
         if sum(self.co) % 3:
-            raise InvalidCube("total corner twist is not 0 mod 3 (a single corner is twisted)")
+            raise InvalidCube("total corner twist is not 0 mod 3 (a single corner is twisted)", "twist")
         if sum(self.eo) % 2:
-            raise InvalidCube("total edge flip is odd (a single edge is flipped)")
+            raise InvalidCube("total edge flip is odd (a single edge is flipped)", "flip")
         if permutation_parity(self.cp) != permutation_parity(self.ep):
-            raise InvalidCube("corner and edge permutation parity differ (two pieces are swapped)")
+            raise InvalidCube("corner and edge permutation parity differ (two pieces are swapped)", "parity")
 
     @classmethod
     def random(cls, rng: random.Random | None = None) -> "CubieCube":
