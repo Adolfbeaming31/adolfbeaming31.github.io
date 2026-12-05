@@ -368,13 +368,16 @@
     document.querySelectorAll("svg rect[data-f]").forEach((r) => r.setAttribute("fill", COLORS[r.dataset.f]));
     document.querySelectorAll("#palette .swatch").forEach((b) => { b.style.background = COLORS[b.dataset.f]; });
     if (editor) drawEditor();
-    [...$("skins").children].forEach((b) => b.setAttribute("aria-pressed", b.dataset.skin === skinPrefs.skin));
+    $("skins").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.skin === skinPrefs.skin));
     [...$("finishes").querySelectorAll("button")].forEach((b) => b.setAttribute("aria-pressed", b.dataset.finish === skinPrefs.finish));
     $("skinNote").textContent = SKINS.find((s) => s.id === style.id).description;
     try { localStorage.setItem(SKIN_KEY, JSON.stringify(skinPrefs)); } catch (e) { /* private mode: not saved */ }
   }
   function buildSkinPicker() {
+    const groups = { style: "Phong cách", brand: "Theo hãng (màu gần đúng, không có logo)" };
+    let group = null;
     for (const skin of SKINS) {
+      if (skin.group !== group) { group = skin.group; $("skins").appendChild(el("p", "skin-group", groups[group])); }
       const b = el("button");
       b.dataset.skin = skin.id;
       const preview = el("span", "skin-preview");
@@ -382,7 +385,7 @@
       preview.setAttribute("aria-hidden", "true");
       for (const f of "URFDULBFR") { const i = el("i"); i.style.background = skin.colors[f]; preview.appendChild(i); }
       b.append(preview, el("span", "", skin.name));
-      b.onclick = () => { skinPrefs.skin = skin.id; applySkin(); };
+      b.onclick = () => { skinPrefs = chooseSkin(skinPrefs, skin.id); applySkin(); };
       $("skins").appendChild(b);
     }
     for (const finish of FINISHES) {

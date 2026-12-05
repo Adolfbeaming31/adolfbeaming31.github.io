@@ -147,3 +147,29 @@ def test_skin_style_and_saved_preferences():
     assert out["good"] == {"skin": "pastel", "finish": "uv"}
     default = {"skin": "classic", "finish": "uv"}
     assert out["bad"] == out["garbage"] == out["empty"] == default
+
+
+def test_brand_skins_are_labelled_as_approximations():
+    skins = js("return {skins: L.SKINS, finishes: L.FINISHES.map(f => f.id)};")
+    brands = [s for s in skins["skins"] if s["group"] == "brand"]
+    assert {s["brand"] for s in brands} >= {"Rubik's", "GAN", "MoYu", "QiYi"}
+    for s in skins["skins"]:
+        assert s["group"] in ("style", "brand")
+    for s in brands:
+        # "Kiểu GAN", never just "GAN": the colours are our approximation, not the maker's
+        # product, and the description says so. No logos are drawn.
+        assert s["name"] == f"Kiểu {s['brand']}"
+        assert "gần đúng" in s["description"]
+        assert s["finish"] in skins["finishes"]   # the finish that brand usually ships with
+
+
+def test_choosing_a_brand_skin_adopts_its_usual_finish():
+    out = js("""
+        const p = {skin: 'classic', finish: 'uv'};
+        const moyu = L.SKINS.find(s => s.brand === 'MoYu');
+        return [L.chooseSkin(p, moyu.id), L.chooseSkin({skin: moyu.id, finish: 'uv'}, 'pastel'), p, moyu.finish];
+    """)
+    adopted, kept, original, moyu_finish = out
+    assert adopted["finish"] == moyu_finish and adopted["skin"] != "classic"
+    assert kept == {"skin": "pastel", "finish": "uv"}           # style skins keep your finish
+    assert original == {"skin": "classic", "finish": "uv"}      # no mutation

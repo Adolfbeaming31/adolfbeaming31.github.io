@@ -102,23 +102,45 @@ function topViewSVG(facelets, colors, size = 120) {
  *     no reflection, colours look slightly softer)
  * Body and colours make a *skin*; the finish is chosen separately.
  * The first skin is the default and uses the Python colour scheme (rubik.visual).
+ *
+ * "Brand" skins imitate the look a maker is known for (stickered or stickerless, its
+ * colour tuning, its usual finish). Makers publish no colour values, so these are our
+ * approximations: they are named "Kiểu <brand>" and say so, and no logo is drawn.
  */
 const SKINS = [
-  { id: "classic", name: "Cổ điển", kind: "stickered", body: "#111317", face: 56, inset: 4, radius: 5,
+  { id: "classic", group: "style", name: "Cổ điển", kind: "stickered", body: "#111317", face: 56, inset: 4, radius: 5,
     description: "Thân đen, dán sticker — kiểu khối thi đấu truyền thống.",
     colors: { U: "#ffffff", R: "#d32f2f", F: "#2e9d48", D: "#ffd500", L: "#ff7a00", B: "#1f5fd6" } },
-  { id: "stickerless", name: "Stickerless rực rỡ", kind: "stickerless", body: "#1b1d22", face: 58.5, inset: 1, radius: 8,
+  { id: "stickerless", group: "style", name: "Stickerless rực rỡ", kind: "stickerless", body: "#1b1d22", face: 58.5, inset: 1, radius: 8,
     description: "Nhựa màu nguyên khối, màu tươi — kiểu các khối speedcube hiện đại (GAN, MoYu…).",
     colors: { U: "#f8f8f6", R: "#f2172c", F: "#14c95a", D: "#ffe600", L: "#ff8a00", B: "#0b74f0" } },
-  { id: "pastel", name: "Stickerless dịu", kind: "stickerless", body: "#2a2c33", face: 58.5, inset: 1, radius: 8,
+  { id: "pastel", group: "style", name: "Stickerless dịu", kind: "stickerless", body: "#2a2c33", face: 58.5, inset: 1, radius: 8,
     description: "Bảng màu nhạt, dịu mắt khi luyện lâu.",
     colors: { U: "#fbfaf5", R: "#ff5a5f", F: "#57d68d", D: "#fff27a", L: "#ffb04d", B: "#4fa3ff" } },
-  { id: "white", name: "Thân trắng", kind: "stickered", body: "#ecebe6", face: 56, inset: 3.5, radius: 5,
+  { id: "white", group: "style", name: "Thân trắng", kind: "stickered", body: "#ecebe6", face: 56, inset: 3.5, radius: 5,
     description: "Thân trắng dán sticker, nhìn sáng sủa trên bàn tối.",
     colors: { U: "#ffffff", R: "#d32f2f", F: "#2e9d48", D: "#ffd500", L: "#ff7a00", B: "#1f5fd6" } },
-  { id: "deep", name: "Màu trầm", kind: "stickered", body: "#0b0c0f", face: 56, inset: 4, radius: 3,
+  { id: "deep", group: "style", name: "Màu trầm", kind: "stickered", body: "#0b0c0f", face: 56, inset: 4, radius: 3,
     description: "Sticker góc vuông, màu đậm — kiểu khối cổ điển những năm 80.",
     colors: { U: "#efede6", R: "#b3121f", F: "#0f7a3c", D: "#f2c200", L: "#ef6a00", B: "#123f9c" } },
+
+  // -- in the style of a maker (approximate colours; not affiliated, no logos) --------
+  { id: "brand-rubiks", group: "brand", brand: "Rubik's", name: "Kiểu Rubik's", kind: "stickered", finish: "uv",
+    body: "#121212", face: 56, inset: 4, radius: 4,
+    description: "Khối gốc: thân đen, sticker bóng, đỏ thẫm và xanh dương đậm (màu gần đúng).",
+    colors: { U: "#ffffff", R: "#b71234", F: "#009b48", D: "#ffd500", L: "#ff5800", B: "#0046ad" } },
+  { id: "brand-gan", group: "brand", brand: "GAN", name: "Kiểu GAN", kind: "stickerless", finish: "uv",
+    body: "#17191e", face: 58.5, inset: 1, radius: 7,
+    description: "Stickerless phủ UV bóng, màu tươi và cân bằng như dòng khối flagship (màu gần đúng).",
+    colors: { U: "#ffffff", R: "#e8112d", F: "#00c853", D: "#ffe500", L: "#ff8200", B: "#0d5bea" } },
+  { id: "brand-moyu", group: "brand", brand: "MoYu", name: "Kiểu MoYu", kind: "stickerless", finish: "matte",
+    body: "#1d1f24", face: 58.5, inset: 1, radius: 8,
+    description: "Stickerless nhám (frosted), xanh dương sáng, vàng chanh (màu gần đúng).",
+    colors: { U: "#fbfbfb", R: "#ff2020", F: "#2bd92b", D: "#fff200", L: "#ff9e00", B: "#1a9bff" } },
+  { id: "brand-qiyi", group: "brand", brand: "QiYi", name: "Kiểu QiYi", kind: "stickerless", finish: "matte",
+    body: "#202228", face: 58.5, inset: 1, radius: 7,
+    description: "Stickerless nhám, tông màu đậm hơn một chút, cam ngả đỏ (màu gần đúng).",
+    colors: { U: "#fefefe", R: "#d9202a", F: "#19b34a", D: "#ffd800", L: "#ff7300", B: "#1460d2" } },
 ];
 
 const FINISHES = [
@@ -163,6 +185,16 @@ function skinStyle(id, finish) {
   };
 }
 
+/**
+ * Pick skin `id`. A brand skin brings the finish that brand usually ships with (you can
+ * change it afterwards); a style skin keeps the finish you had. Returns new prefs.
+ */
+function chooseSkin(prefs, id) {
+  const skin = SKINS.find((s) => s.id === id);
+  if (!skin) return { ...prefs };
+  return { skin: skin.id, finish: skin.finish || prefs.finish };
+}
+
 /** Saved choice (a JSON string from localStorage) -> a valid {skin, finish}. */
 function readSkinPrefs(text) {
   const prefs = { skin: SKINS[0].id, finish: FINISHES[0].id };
@@ -175,5 +207,5 @@ function readSkinPrefs(text) {
 
 if (typeof module !== "undefined") {
   module.exports = { invertToken, MoveHistory, netLayout, colorCounts, faceOfColor, topViewSVG,
-                     SKINS, FINISHES, finishColor, skinStyle, readSkinPrefs };
+                     SKINS, FINISHES, finishColor, skinStyle, chooseSkin, readSkinPrefs };
 }

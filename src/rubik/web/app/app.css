@@ -75,6 +75,7 @@ h2 { font-size: 16px; margin: 18px 0 6px; }
 .skin-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .skin-picker button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; font-size: 14px; }
 .mat .skin-picker button[aria-pressed=true], .mat .finishes button[aria-pressed=true] { border-color: #8fb0ff; background: #34405a; }
+.skin-group { grid-column: 1 / -1; margin: 6px 0 0; font-size: 13px; color: #8d97a8; }
 .skin-preview { display: grid; grid-template-columns: repeat(3, 9px); gap: 1px; padding: 2px; border-radius: 4px; flex: none; }
 .skin-preview i { width: 9px; height: 9px; border-radius: 2px; }
 .finishes { display: flex; gap: 6px; align-items: center; margin: 10px 0 2px; font-size: 14px; color: #b8c1d1; }

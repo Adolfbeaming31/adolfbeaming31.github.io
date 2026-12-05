@@ -46,8 +46,10 @@ luật bị vi phạm) và **Công thức** (thư viện OLL/PLL có hình).
 
 **Giao diện khối (skin):** mục "Giao diện khối" dưới bàn phím xoay cho chọn kiểu khối —
 Cổ điển (thân đen dán sticker), Stickerless rực rỡ / Stickerless dịu (nhựa màu nguyên khối
-như các khối speedcube hiện đại), Thân trắng, Màu trầm — và bề mặt **UV (bóng)** hoặc
-**Matte (nhám)**. Lựa chọn được nhớ trong trình duyệt (`localStorage`) và áp dụng cho cả khối
+như các khối speedcube hiện đại), Thân trắng, Màu trầm; các skin *theo hãng* — Kiểu Rubik's,
+Kiểu GAN, Kiểu MoYu, Kiểu QiYi (màu phỏng theo, gần đúng, không logo, không liên kết với hãng)
+— và bề mặt **UV (bóng)** hoặc **Matte (nhám)**. Chọn skin theo hãng sẽ lấy luôn bề mặt hãng
+đó hay dùng (GAN, Rubik's: UV; MoYu, QiYi: nhám); đổi lại tuỳ ý. Lựa chọn được nhớ trong trình duyệt (`localStorage`) và áp dụng cho cả khối
 3D lẫn hình ca OLL/PLL, bảng tô màu.
 
 Bộ giải chạy **ngay trong trình duyệt**: `rubik/web/engine/*.js` là bản port JavaScript của

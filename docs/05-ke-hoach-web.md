@@ -133,5 +133,11 @@ Khối thật được phân biệt bởi ba thứ, và skin cũng tách đúng 
 Logic nằm trong `app_logic.js` (không đụng DOM, test bằng Node): skin đầu tiên phải trùng
 bảng màu Python; sáu màu của mọi skin phải cách nhau đủ xa trong không gian RGB (đỏ/cam là
 cặp sát nhất), để người học nhận ra mảnh ngay; Matte giữ nguyên sắc độ, chỉ giảm độ bão hoà;
-lựa chọn lưu trong `localStorage` hỏng hay lạ thì quay về mặc định. Renderer chỉ biết
+lựa chọn lưu trong `localStorage` hỏng hay lạ thì quay về mặc định.
+
+Skin *theo hãng* (Rubik's, GAN, MoYu, QiYi) chỉ là cách phối ba thành phần trên cho giống
+dáng vẻ quen thuộc của hãng. Hãng không công bố mã màu, nên đây là màu phỏng theo: tên luôn
+là "Kiểu <hãng>", mô tả ghi "màu gần đúng", không vẽ logo (test kiểm tra cả hai điều này).
+Mỗi skin hãng mang theo bề mặt hãng đó hay dùng (`chooseSkin()`), skin phong cách thì giữ
+bề mặt người dùng đang chọn. Renderer chỉ biết
 `setColors()`; hình ca OLL/PLL gắn `data-f` cho từng ô nên đổi skin là tô lại tại chỗ.
