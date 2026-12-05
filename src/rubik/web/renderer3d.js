@@ -58,6 +58,7 @@ class CubeRenderer {
     this.camera = { rx: -28, ry: -38 };
     this.elements = new Map();
     this.speed = 5;           // 1 (slow) .. 10 (fast)
+    this.colors = data.colors; // face letter -> CSS colour (a skin may replace it)
     this._enableOrbit();
     new ResizeObserver(() => this.draw()).observe(scene);
   }
@@ -79,7 +80,9 @@ class CubeRenderer {
         if (sticker) {
           const st = document.createElement("div");
           st.className = "sticker";
-          st.style.background = this.data.colors[sticker.color];
+          st.dataset.face = sticker.color;
+          // backgroundColor, not background: a skin's CSS may layer a gloss on top.
+          st.style.backgroundColor = this.colors[sticker.color];
           face.appendChild(st);
         }
         el.appendChild(face);
@@ -91,6 +94,12 @@ class CubeRenderer {
   }
 
   facelets() { return this.model.facelets(); }
+
+  /** Repaint every sticker with a new colour map (a skin); the state is unchanged. */
+  setColors(colors) {
+    this.colors = colors;
+    for (const st of this.world.querySelectorAll(".sticker")) st.style.backgroundColor = colors[st.dataset.face];
+  }
 
   /** Re-draw every cubie; cubies in `animated` get the extra rotation `anim`. */
   draw(animated, anim) {

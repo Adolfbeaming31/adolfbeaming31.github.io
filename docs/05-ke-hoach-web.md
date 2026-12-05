@@ -115,6 +115,23 @@ Ba nguyên tắc giữ hai bản không lệch nhau:
    nước xoay, parser, đọc cubie, toạ độ, histogram của từng bảng pruning, lời giải tối ưu,
    bài giảng CFOP từng chữ, gợi ý, thông báo lỗi.
 
-Khác biệt có chủ ý duy nhất là *ngân sách*: JS nhanh hơn ~30 lần nên `tutor.js` chứng minh
-tối ưu tới độ sâu 11 (Python: 8). Bảng tra dựng trong bộ nhớ khoảng 2 giây mỗi lần mở
-trang, trong Web Worker để giao diện không bị đứng.
+Khác biệt có chủ ý duy nhất là *ngân sách thời gian*: JS nhanh hơn ~30 lần, nên trong
+cùng ngân sách nó chứng minh được nhiều hơn (`tutor.js` 1,5 giây, `tutor.py` 3 giây; đồng
+hồ chỉ chạy sau khi bảng tra đã dựng xong). Bảng tra dựng trong bộ nhớ khoảng 2 giây mỗi lần
+mở trang, trong Web Worker để giao diện không bị đứng.
+
+## 6. Giao diện khối (skin)
+
+Khối thật được phân biệt bởi ba thứ, và skin cũng tách đúng ba thứ đó:
+
+| Thành phần | Ở khối thật | Trong code |
+|---|---|---|
+| Thân & kiểu mảnh | thân đen/trắng dán sticker, hoặc *stickerless* (nhựa màu, chỉ còn khe hở mỏng) | `--body`, `--face` (cỡ mặt mảnh; bước lưới là 60px nên khe = 60 − face), `--inset`, `--sticker-radius` |
+| Bảng màu | mỗi hãng chỉnh sáu màu (xanh lá tươi hơn, vàng dịu hơn, pastel…) | `SKINS[i].colors` |
+| Bề mặt | **UV**: phủ bóng, bắt ánh sáng · **Matte**: nhám, không phản chiếu, màu dịu hơn | lớp CSS `finish-uv` / `finish-matte` + `finishColor()` giảm độ bão hoà |
+
+Logic nằm trong `app_logic.js` (không đụng DOM, test bằng Node): skin đầu tiên phải trùng
+bảng màu Python; sáu màu của mọi skin phải cách nhau đủ xa trong không gian RGB (đỏ/cam là
+cặp sát nhất), để người học nhận ra mảnh ngay; Matte giữ nguyên sắc độ, chỉ giảm độ bão hoà;
+lựa chọn lưu trong `localStorage` hỏng hay lạ thì quay về mặc định. Renderer chỉ biết
+`setColors()`; hình ca OLL/PLL gắn `data-f` cho từng ô nên đổi skin là tô lại tại chỗ.

@@ -3,7 +3,7 @@
  *
  * Keeping these helpers free of `document` is what makes them testable without a
  * browser: move history (undo/redo), the unfolded-net layout for the colour editor,
- * the top-view picture of a last-layer case, and small facelet utilities.
+ * the top-view picture of a last-layer case, small facelet utilities and the skins.
  */
 "use strict";
 
@@ -80,7 +80,7 @@ function topViewSVG(facelets, colors, size = 120) {
   const rect = (x, y, w, h, letter) =>
     rects.push(`<rect x="${(x + gap).toFixed(1)}" y="${(y + gap).toFixed(1)}" width="${(w - 2 * gap).toFixed(1)}" ` +
                `height="${(h - 2 * gap).toFixed(1)}" rx="${(c * 0.12).toFixed(1)}" fill="${colors[letter] || "#888"}" ` +
-               `stroke="rgba(0,0,0,.28)" stroke-width="0.8"/>`);
+               `stroke="rgba(0,0,0,.28)" stroke-width="0.8" data-f="${letter}"/>`);
   for (let i = 0; i < 9; i++) rect(off + (i % 3) * c, off + Math.floor(i / 3) * c, c, c, U[i]);
   for (let k = 0; k < 3; k++) {
     rect(off + k * c, off - thin - gap, c, thin, B[2 - k]);        // back row, seen from above
@@ -92,6 +92,88 @@ function topViewSVG(facelets, colors, size = 120) {
          `role="img" aria-label="Hình nhìn từ trên">${rects.join("")}</svg>`;
 }
 
+/*
+ * Skins: how the cube looks. A real cube is chosen by three things, and so is ours:
+ *   - the body (plastic), the size of each piece's face (the seam between pieces) and whether the colours are stickers on it or the plastic
+ *     itself ("stickerless": the tiles are coloured, only thin seams show between them)
+ *   - the six colours: brands tune them (brighter green, softer yellow, pastel...),
+ *     but always keep red and orange far enough apart to recognise at a glance
+ *   - the surface finish: UV-coated (glossy, catches a highlight) or matte (frosted,
+ *     no reflection, colours look slightly softer)
+ * Body and colours make a *skin*; the finish is chosen separately.
+ * The first skin is the default and uses the Python colour scheme (rubik.visual).
+ */
+const SKINS = [
+  { id: "classic", name: "Cổ điển", kind: "stickered", body: "#111317", face: 56, inset: 4, radius: 5,
+    description: "Thân đen, dán sticker — kiểu khối thi đấu truyền thống.",
+    colors: { U: "#ffffff", R: "#d32f2f", F: "#2e9d48", D: "#ffd500", L: "#ff7a00", B: "#1f5fd6" } },
+  { id: "stickerless", name: "Stickerless rực rỡ", kind: "stickerless", body: "#1b1d22", face: 58.5, inset: 1, radius: 8,
+    description: "Nhựa màu nguyên khối, màu tươi — kiểu các khối speedcube hiện đại (GAN, MoYu…).",
+    colors: { U: "#f8f8f6", R: "#f2172c", F: "#14c95a", D: "#ffe600", L: "#ff8a00", B: "#0b74f0" } },
+  { id: "pastel", name: "Stickerless dịu", kind: "stickerless", body: "#2a2c33", face: 58.5, inset: 1, radius: 8,
+    description: "Bảng màu nhạt, dịu mắt khi luyện lâu.",
+    colors: { U: "#fbfaf5", R: "#ff5a5f", F: "#57d68d", D: "#fff27a", L: "#ffb04d", B: "#4fa3ff" } },
+  { id: "white", name: "Thân trắng", kind: "stickered", body: "#ecebe6", face: 56, inset: 3.5, radius: 5,
+    description: "Thân trắng dán sticker, nhìn sáng sủa trên bàn tối.",
+    colors: { U: "#ffffff", R: "#d32f2f", F: "#2e9d48", D: "#ffd500", L: "#ff7a00", B: "#1f5fd6" } },
+  { id: "deep", name: "Màu trầm", kind: "stickered", body: "#0b0c0f", face: 56, inset: 4, radius: 3,
+    description: "Sticker góc vuông, màu đậm — kiểu khối cổ điển những năm 80.",
+    colors: { U: "#efede6", R: "#b3121f", F: "#0f7a3c", D: "#f2c200", L: "#ef6a00", B: "#123f9c" } },
+];
+
+const FINISHES = [
+  { id: "uv", name: "UV (bóng)" },
+  { id: "matte", name: "Matte (nhám)" },
+];
+
+/** Hex colour -> [h, s, l] (h in turns, s and l in 0..1), and back. */
+function hexToHsl(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+function hslToHex([h, s, l]) {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h * 6) % 2) - 1)), m = l - c / 2;
+  const k = Math.floor(h * 6) % 6;
+  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k];
+  return "#" + [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The colour a sticker shows under a finish. A matte surface scatters light, so
+ * colours lose some saturation (same hue); a UV coat shows them as they are and adds
+ * a highlight on top (drawn in CSS).
+ */
+function finishColor(hex, finish) {
+  if (finish !== "matte") return hex;
+  const [h, s, l] = hexToHsl(hex);
+  return hslToHex([h, s * 0.82, l + (0.5 - l) * 0.06]);
+}
+
+/** Everything the renderer needs for skin `id` with surface `finish`. */
+function skinStyle(id, finish) {
+  const skin = SKINS.find((s) => s.id === id) || SKINS[0];
+  const colors = Object.fromEntries(Object.entries(skin.colors).map(([f, c]) => [f, finishColor(c, finish)]));
+  return {
+    id: skin.id, kind: skin.kind, finish, colors,
+    vars: { "--body": skin.body, "--face": skin.face + "px", "--inset": skin.inset + "px", "--sticker-radius": skin.radius + "px" },
+  };
+}
+
+/** Saved choice (a JSON string from localStorage) -> a valid {skin, finish}. */
+function readSkinPrefs(text) {
+  const prefs = { skin: SKINS[0].id, finish: FINISHES[0].id };
+  let saved = null;
+  try { saved = JSON.parse(text); } catch (e) { /* missing or corrupt: use defaults */ }
+  if (saved && SKINS.some((s) => s.id === saved.skin)) prefs.skin = saved.skin;
+  if (saved && FINISHES.some((f) => f.id === saved.finish)) prefs.finish = saved.finish;
+  return prefs;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { invertToken, MoveHistory, netLayout, colorCounts, faceOfColor, topViewSVG };
+  module.exports = { invertToken, MoveHistory, netLayout, colorCounts, faceOfColor, topViewSVG,
+                     SKINS, FINISHES, finishColor, skinStyle, readSkinPrefs };
 }

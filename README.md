@@ -44,6 +44,12 @@ Trang web gồm: khối 3D xoay được (nút bấm, bàn phím, hoàn tác), *
 ngắn nhất, phát lại từng bước), **Gợi ý**, **Nhập khối** (tô màu khối thật, báo đúng định
 luật bị vi phạm) và **Công thức** (thư viện OLL/PLL có hình).
 
+**Giao diện khối (skin):** mục "Giao diện khối" dưới bàn phím xoay cho chọn kiểu khối —
+Cổ điển (thân đen dán sticker), Stickerless rực rỡ / Stickerless dịu (nhựa màu nguyên khối
+như các khối speedcube hiện đại), Thân trắng, Màu trầm — và bề mặt **UV (bóng)** hoặc
+**Matte (nhám)**. Lựa chọn được nhớ trong trình duyệt (`localStorage`) và áp dụng cho cả khối
+3D lẫn hình ca OLL/PLL, bảng tô màu.
+
 Bộ giải chạy **ngay trong trình duyệt**: `rubik/web/engine/*.js` là bản port JavaScript của
 gói Python, chạy trong một Web Worker. Vì vậy trang là **trang tĩnh**, không cần máy chủ:
 
@@ -59,8 +65,9 @@ test so khớp JS với Python) rồi mới xuất bản.
 Python vẫn là "nguồn sự thật": dữ kiện (hình học, nước xoay, công thức, thông báo lỗi) được
 xuất từ Python vào `data.js` lúc build; thuật toán được port tay và
 `tests/test_js_engine.py` chứng minh hai bản cho **cùng kết quả** (cùng bài giảng CFOP từng
-chữ, cùng lời giải tối ưu). JS nhanh hơn ~30 lần nên trình duyệt chứng minh được lời giải
-tối ưu tới 11 nước (Python: 8).
+chữ, cùng lời giải tối ưu). Gợi ý tìm lời giải ngắn nhất trong một *ngân sách thời gian*
+(trình duyệt 1,5 giây, Python 3 giây): hết giờ thì trả lời giải hai pha kèm cận dưới đã chứng
+minh ("chắc chắn cần ít nhất N nước").
 
 Chạy lâu dài và chia sẻ trong tailnet (xem `deploy/rubik-tutor.service`; `rubik serve`
 phục vụ đúng các tệp của trang tĩnh, kèm JSON API `/api/...` cho script):

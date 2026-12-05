@@ -18,6 +18,7 @@
   const FACES = ["U", "R", "F", "D", "L", "B"];
 
   let DATA = null;          // geometry, moves, colors, solved (from the engine's "model")
+  let COLORS = null;        // face letter -> colour of the current skin (3D cube and pictures)
   let view = null;          // CubeRenderer
   const history = new MoveHistory();
   let queue = Promise.resolve();
@@ -171,7 +172,7 @@
       const first = offset;
       card.onclick = () => jumpTo(first);
       card.append(el("div", "stage", s.stage), el("div", "title", s.title), moveChipsWithOffset(s.moves, offset));
-      if (s.case_view) card.insertAdjacentHTML("beforeend", topViewSVG(s.case_view, DATA.colors, 76));
+      if (s.case_view) card.insertAdjacentHTML("beforeend", topViewSVG(s.case_view, COLORS, 76));
       card.appendChild(el("div", "explain", s.explanation));
       offset += s.moves.length;
       steps.appendChild(card);
@@ -244,7 +245,7 @@
         if (h.next_step) {
           const b = el("div", "hint-block");
           b.append(el("h3", "", "Bước CFOP tiếp theo — " + h.next_step.title), moveChips(h.next_step.moves));
-          if (h.next_step.case_view) b.insertAdjacentHTML("beforeend", topViewSVG(h.next_step.case_view, DATA.colors, 96));
+          if (h.next_step.case_view) b.insertAdjacentHTML("beforeend", topViewSVG(h.next_step.case_view, COLORS, 96));
           b.appendChild(el("p", "muted", h.next_step.explanation));
           const go = el("button", "primary", "Làm bước này");
           go.onclick = () => h.next_step.moves.forEach((m) => perform(m));
@@ -277,7 +278,8 @@
     const palette = $("palette");
     for (const c of FACES) {
       const b = el("button", "swatch");
-      b.style.background = DATA.colors[c];
+      b.style.background = COLORS[c];
+      b.dataset.f = c;
       b.title = COLOR_NAMES[c]; b.setAttribute("aria-label", "Màu " + COLOR_NAMES[c]);
       b.onclick = () => { paint = c; [...palette.children].forEach((x) => x.setAttribute("aria-pressed", x === b)); };
       b.setAttribute("aria-pressed", c === paint);
@@ -296,7 +298,7 @@
   }
   function loadEditor(facelets) { editor = [...facelets]; drawEditor(); }
   function drawEditor() {
-    for (const b of $("net").children) b.style.background = DATA.colors[editor[+b.dataset.index]];
+    for (const b of $("net").children) b.style.background = COLORS[editor[+b.dataset.index]];
     const counts = colorCounts(editor.join(""));
     $("counts").replaceChildren(...FACES.map((c) => el("span", counts[c] === 9 ? "" : "off", `${COLOR_NAMES[c]}: ${counts[c]}/9`)));
   }
@@ -337,7 +339,7 @@
   }
   function card(c) {
     const box = el("div", "card");
-    box.insertAdjacentHTML("afterbegin", topViewSVG(c.facelets, DATA.colors, 96));
+    box.insertAdjacentHTML("afterbegin", topViewSVG(c.facelets, COLORS, 96));
     box.append(el("div", "name", c.name), el("div", "alg", c.alg), el("div", "hint", c.hint));
     const actions = el("div", "actions");
     const tryIt = el("button", "", "Đặt ca này");
@@ -349,6 +351,48 @@
     return box;
   }
 
+  // -- skins: body, sticker colours and surface finish ---------------------------------------
+  const SKIN_KEY = "rubik-tutor.skin";
+  let skinPrefs = null;
+  function loadSkinPrefs() {
+    try { return readSkinPrefs(localStorage.getItem(SKIN_KEY)); } catch (e) { return readSkinPrefs(null); }
+  }
+  function applySkin() {
+    const style = skinStyle(skinPrefs.skin, skinPrefs.finish);
+    const scene = $("scene");
+    for (const [name, value] of Object.entries(style.vars)) scene.style.setProperty(name, value);
+    scene.className = `scene skin-${style.kind} finish-${style.finish}`;
+    COLORS = style.colors;
+    if (view) view.setColors(COLORS);
+    // Pictures already on the page (case views, palette, colour net) follow the skin too.
+    document.querySelectorAll("svg rect[data-f]").forEach((r) => r.setAttribute("fill", COLORS[r.dataset.f]));
+    document.querySelectorAll("#palette .swatch").forEach((b) => { b.style.background = COLORS[b.dataset.f]; });
+    if (editor) drawEditor();
+    [...$("skins").children].forEach((b) => b.setAttribute("aria-pressed", b.dataset.skin === skinPrefs.skin));
+    [...$("finishes").querySelectorAll("button")].forEach((b) => b.setAttribute("aria-pressed", b.dataset.finish === skinPrefs.finish));
+    $("skinNote").textContent = SKINS.find((s) => s.id === style.id).description;
+    try { localStorage.setItem(SKIN_KEY, JSON.stringify(skinPrefs)); } catch (e) { /* private mode: not saved */ }
+  }
+  function buildSkinPicker() {
+    for (const skin of SKINS) {
+      const b = el("button");
+      b.dataset.skin = skin.id;
+      const preview = el("span", "skin-preview");
+      preview.style.background = skin.body;
+      preview.setAttribute("aria-hidden", "true");
+      for (const f of "URFDULBFR") { const i = el("i"); i.style.background = skin.colors[f]; preview.appendChild(i); }
+      b.append(preview, el("span", "", skin.name));
+      b.onclick = () => { skinPrefs.skin = skin.id; applySkin(); };
+      $("skins").appendChild(b);
+    }
+    for (const finish of FINISHES) {
+      const b = el("button", "", finish.name);
+      b.dataset.finish = finish.id;
+      b.onclick = () => { skinPrefs.finish = finish.id; applySkin(); };
+      $("finishes").appendChild(b);
+    }
+  }
+
   // -- tabs & start-up -------------------------------------------------------------------------
   function selectTab(name) {
     document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
@@ -357,7 +401,10 @@
 
   async function start() {
     DATA = await call("model");
-    view = new CubeRenderer($("scene"), DATA);
+    skinPrefs = loadSkinPrefs();
+    buildSkinPicker();
+    applySkin();
+    view = new CubeRenderer($("scene"), { ...DATA, colors: COLORS });
     view.speed = +$("speed").value;
     view.setState(DATA.solved);
     const cross = $("crossColor");

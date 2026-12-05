@@ -4,7 +4,9 @@ Each test sends a tiny script to Node and checks the JSON it prints. The logic i
 compared with the Python implementation wherever there is one.
 """
 
+import colorsys
 import json
+import re
 import shutil
 import subprocess
 from importlib import resources
@@ -66,7 +68,6 @@ def test_top_view_svg_agrees_with_the_terminal_top_view():
     svg = js(f"return L.topViewSVG({json.dumps(cube.facelets)}, {json.dumps(colors)});")
     assert svg.startswith("<svg") and svg.count("<rect") == 9 + 12
     # Same stickers in the same order as rubik.render.top_view (row by row).
-    import re
     fills = re.findall(r'fill="#(\d)\d\d"', svg)
     letters = ["URFDLB"[int(i)] for i in fills]
     t = top_view(cube, color=False).split()
@@ -76,3 +77,73 @@ def test_top_view_svg_agrees_with_the_terminal_top_view():
     u = t[4:7] + t[9:12] + t[14:17]
     sides = [x for k in range(3) for x in (back[k], front[k], left[k], right[k])]
     assert letters == u + sides
+
+
+# -- skins: the look of the cube (body, stickers, surface finish) ------------------------
+def _rgb(hex_colour):
+    return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def test_every_skin_is_complete():
+    skins = js("return L.SKINS;")
+    assert [s["id"] for s in skins][0] == "classic"           # the default comes first
+    assert len({s["id"] for s in skins}) == len(skins)
+    for s in skins:
+        assert s["name"] and s["description"]                 # Vietnamese labels for the UI
+        assert set(s["colors"]) == set("URFDLB")
+        for value in [*s["colors"].values(), s["body"]]:
+            assert re.fullmatch(r"#[0-9a-f]{6}", value), (s["id"], value)
+        assert s["kind"] in ("stickered", "stickerless")
+        assert 0 < s["inset"] <= 6 and 0 < s["radius"] <= 12
+        # Each cubie is 60 px apart; a face of size `face` leaves a seam of 60 - face.
+        assert 50 <= s["face"] < 60
+    stickerless = [s for s in skins if s["kind"] == "stickerless"]
+    stickered = [s for s in skins if s["kind"] == "stickered"]
+    assert stickerless and stickered
+    # Stickerless plastic shows only thin seams; stickers sit on a visible black border.
+    assert max(s["face"] - 2 * s["inset"] for s in stickered) < min(s["face"] - 2 * s["inset"] for s in stickerless)
+
+
+def test_classic_skin_is_the_python_colour_scheme():
+    from rubik.visual import HTML_COLORS
+    assert js("return L.SKINS[0].colors;") == HTML_COLORS
+
+
+def test_six_colours_of_every_skin_are_told_apart():
+    # A learner must tell red from orange at a glance: no two stickers of a skin may be
+    # closer than this in RGB space (red/orange is always the tightest pair).
+    for s in js("return L.SKINS;"):
+        cols = [_rgb(c) for c in s["colors"].values()]
+        closest = min(sum((a - b) ** 2 for a, b in zip(p, q)) ** 0.5
+                      for i, p in enumerate(cols) for q in cols[i + 1:])
+        assert closest > 70, (s["id"], closest)
+
+
+def test_matte_finish_mutes_colours_and_uv_keeps_them():
+    out = js("return ['#d32f2f', '#ffffff', '#2e9d48'].map(c => [L.finishColor(c, 'uv'), L.finishColor(c, 'matte')]);")
+    for (uv, matte), original in zip(out, ["#d32f2f", "#ffffff", "#2e9d48"]):
+        assert uv == original
+        h0, l0, s0 = colorsys.rgb_to_hls(*(v / 255 for v in _rgb(original)))
+        h1, l1, s1 = colorsys.rgb_to_hls(*(v / 255 for v in _rgb(matte)))
+        assert s1 <= s0 and abs(h1 - h0) < 0.02        # same hue, less saturated
+        assert matte != original or s0 == 0
+
+
+def test_skin_style_and_saved_preferences():
+    out = js("""
+        const st = L.skinStyle('stickerless', 'matte');
+        return {
+          st,
+          good: L.readSkinPrefs('{"skin":"pastel","finish":"uv"}'),
+          bad: L.readSkinPrefs('{"skin":"nope","finish":"shiny"}'),
+          garbage: L.readSkinPrefs('not json'),
+          empty: L.readSkinPrefs(null),
+        };
+    """)
+    st = out["st"]
+    assert st["finish"] == "matte" and st["kind"] == "stickerless"
+    assert set(st["colors"]) == set("URFDLB")
+    assert set(st["vars"]) == {"--body", "--face", "--inset", "--sticker-radius"}
+    assert out["good"] == {"skin": "pastel", "finish": "uv"}
+    default = {"skin": "classic", "finish": "uv"}
+    assert out["bad"] == out["garbage"] == out["empty"] == default
