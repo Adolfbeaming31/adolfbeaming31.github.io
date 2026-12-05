@@ -217,3 +217,22 @@ def test_inner_plastic_colour_overrides_the_body():
     ivory = next(i["color"] for i in out["inners"] if i["id"] == "ivory")
     assert out["own"] == out["pastel"] and out["ivory"] == ivory
     assert out["saved"] == "ivory" and out["odd"] == "skin" and out["kept"] == "black"
+
+
+def test_magnet_feel_preferences():
+    out = js("""
+        return {
+          magnets: L.MAGNETS,
+          empty: L.readFeelPrefs(null),
+          saved: L.readFeelPrefs('{"magnet":"strong","sound":false,"vibrate":false}'),
+          odd: L.readFeelPrefs('{"magnet":"neodymium","sound":"loud"}'),
+        };
+    """)
+    ids = [m["id"] for m in out["magnets"]]
+    assert ids == ["off", "light", "medium", "strong"]
+    strengths = [m["strength"] for m in out["magnets"]]
+    assert strengths[0] == 0 and strengths == sorted(strengths) and strengths[-1] == 1
+    assert all(m["name"] for m in out["magnets"])
+    default = {"magnet": "medium", "sound": True, "vibrate": True}
+    assert out["empty"] == out["odd"] == default
+    assert out["saved"] == {"magnet": "strong", "sound": False, "vibrate": False}

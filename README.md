@@ -51,7 +51,12 @@ Kiểu GAN, Kiểu MoYu, Kiểu QiYi (màu phỏng theo, gần đúng, không lo
 — và bề mặt **UV (bóng)** hoặc **Matte (nhám)**. Chọn skin theo hãng sẽ lấy luôn bề mặt hãng
 đó hay dùng (GAN, Rubik's: UV; MoYu, QiYi: nhám); đổi lại tuỳ ý. Thêm hai lựa chọn dùng
 được với mọi skin: **Viền** (có viền / *tràn viền* — ô màu phủ kín mặt mảnh, không viền đen)
-và **Bên trong** (màu nhựa ruột: theo skin, đen, trắng ngà, trắng, xám khói, xanh đêm). Lựa chọn được nhớ trong trình duyệt (`localStorage`) và áp dụng cho cả khối
+và **Bên trong** (màu nhựa ruột: theo skin, đen, trắng ngà, trắng, xám khói, xanh đêm).
+
+**Cảm giác xoay (nam châm):** như khối speedcube có nam châm — lớp bị giữ ở rãnh, rồi bị hút
+"tách" vào rãnh kế tiếp, vượt quá vài độ rồi dừng đúng 90° (lực Tắt / Nhẹ / Vừa / Mạnh), kèm
+tiếng click tổng hợp bằng Web Audio và rung nhẹ trên điện thoại. Bấm nhanh liên tiếp (finger
+trick) thì các nước đang chờ xoay nhanh dần, tối đa gần gấp 3. Lựa chọn được nhớ trong trình duyệt (`localStorage`) và áp dụng cho cả khối
 3D lẫn hình ca OLL/PLL, bảng tô màu.
 
 Bộ giải chạy **ngay trong trình duyệt**: `rubik/web/engine/*.js` là bản port JavaScript của

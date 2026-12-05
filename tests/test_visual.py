@@ -102,3 +102,71 @@ def test_renderer_maths():
 def test_viewer_embeds_the_shared_renderer():
     html = moves_html(Cube(), ["R"], "Demo")
     assert "class CubeRenderer" in html and "/*__RENDERER_JS__*/" not in html
+
+
+# -- the feel of a magnetic cube -----------------------------------------------------------
+def _renderer(body: str):
+    renderer = resources.files("rubik.web").joinpath("renderer3d.js")
+    return json.loads(run_node(f"const r = require({json.dumps(str(renderer))});\n"
+                               f"process.stdout.write(JSON.stringify((() => {{ {body} }})()));"))
+
+
+SAMPLES = "const ps = Array.from({length: 401}, (_, i) => i / 400);"
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_without_magnets_the_turn_is_the_old_smooth_ease():
+    out = _renderer(SAMPLES + """
+        return [1, 2].map(q => ps.map(p => [r.turnProgress(p, q, 0), q * r.ease(p)]));
+    """)
+    for curve in out:
+        assert all(abs(a - b) < 1e-12 for a, b in curve)
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_magnets_hold_then_snap_with_a_small_overshoot():
+    out = _renderer(SAMPLES + """
+        return [0.35, 0.65, 1].map(s => ({s, xs: ps.map(p => r.magnetEase(p, s)), ease: ps.map(r.ease)}));
+    """)
+    overshoots = []
+    for c in out:
+        xs, ease = c["xs"], c["ease"]
+        assert abs(xs[0]) < 1e-12 and abs(xs[-1] - 1) < 1e-12       # starts and ends on a magnet
+        assert xs[120] < ease[120]                                    # p = 0.3: the magnet still holds
+        assert abs(xs[392] - 1) < 0.01                                # p = 0.98: settled
+        overshoot = max(xs) - 1
+        assert 0 < overshoot <= 0.1                                   # past the slot, less than 9°
+        overshoots.append(overshoot)
+    assert overshoots == sorted(overshoots)                           # stronger magnets snap harder
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_a_half_turn_clicks_at_every_quarter_and_stays_continuous():
+    out = _renderer(SAMPLES + """
+        return {
+          xs: ps.map(p => r.turnProgress(p, 2, 1)),
+          snaps2: r.snapTimes(2, 0.65), snaps1: r.snapTimes(1, 0.65), none: r.snapTimes(2, 0),
+        };
+    """)
+    xs = out["xs"]
+    assert abs(xs[0]) < 1e-12 and abs(xs[-1] - 2) < 1e-12
+    assert abs(xs[200] - 1) < 0.01                       # halfway: resting on the middle magnet
+    assert max(abs(b - a) for a, b in zip(xs, xs[1:])) < 0.12   # no jumps
+    assert len(out["snaps2"]) == 2 and len(out["snaps1"]) == 1 and out["none"] == []
+    assert 0 < out["snaps2"][0] < 0.5 < out["snaps2"][1] < 1
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_queued_moves_turn_faster_like_a_finger_trick_burst():
+    out = _renderer("""
+        return {
+          plain: [r.turnDuration(5, 1, 0), 900 - 5 * 80],
+          half: [r.turnDuration(5, 2, 0), r.turnDuration(5, 1, 0)],
+          burst: [0, 1, 2, 4, 50].map(n => r.turnDuration(5, 1, n)),
+        };
+    """)
+    assert out["plain"][0] == out["plain"][1]                 # nothing queued: as before
+    assert out["half"][0] == 1.5 * out["half"][1]
+    burst = out["burst"]
+    assert burst == sorted(burst, reverse=True) and burst[1] < burst[0]
+    assert burst[-1] >= 0.35 * burst[0] - 1e-9                # but never a blur

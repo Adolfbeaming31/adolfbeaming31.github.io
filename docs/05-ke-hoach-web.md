@@ -147,5 +147,28 @@ Hai lựa chọn nữa độc lập với skin, vì khối thật cũng tách nh
   (`--inset: 0`) và mặt mảnh phủ kín bước lưới 60px (`--face: 60.5px`, nhỉnh hơn nửa điểm
   ảnh để khử răng cưa không mở ra khe tối). Chỉ còn một đường bóng mờ giữa các ô.
 - **Bên trong** (`INNERS`): nhựa ruột chính là thân khối — viền quanh sticker, khe của khối
-  stickerless, mặt trong lộ ra khi đang xoay — nên lựa chọn này chỉ thay `--body`. Renderer chỉ biết
+  stickerless, mặt trong lộ ra khi đang xoay — nên lựa chọn này chỉ thay `--body`.
+
+## 7. Cảm giác nam châm và finger trick
+
+Khối speedcube có một cặp nam châm ở mỗi rãnh 90°. Một nước xoay vì thế có ba pha, và
+`magnetEase(p, s)` trong `renderer3d.js` vẽ đúng ba pha đó cho mỗi phần tư vòng:
+
+1. **Giữ** (`p < c`, với `c = 0,45 + 0,15·s`): nam châm níu lớp lại, góc tăng chậm
+   (`0,5·(p/c)^(2+2s)`).
+2. **Hút**: qua điểm bắt, nam châm kế tiếp kéo lớp vào nhanh hơn tay đẩy, nên vượt rãnh.
+3. **Lắng**: một lò xo tắt dần `1 − 0,5·(1−u)·e^(−ku)·cos(2,5πu)` đưa về đúng rãnh. Thừa số
+   `(1−u)` bảo đảm kết thúc *chính xác* ở 90°, và `cos(2,5π) = 0` nên vận tốc cuối bằng 0.
+
+Đo trên trình duyệt (tốc độ chậm nhất): không nam châm thì lớp lên thẳng 90°; "Vừa" vượt
+tới ~94°, "Mạnh" ~97°, rồi đều dừng đúng 90°. R2 đi qua rãnh giữa nên kêu hai tiếng.
+`s = 0` trả về đúng đường cong cũ (test so từng điểm), nên trang bài giảng xuất ra từ Python
+không đổi.
+
+Tiếng click được *tổng hợp* (Web Audio), không cần tệp âm thanh: một xung nhiễu 30 ms qua
+bộ lọc dải (tiếng "tách" của nhựa) chồng một âm trầm tắt nhanh (tiếng "cộp" khi mảnh khớp).
+
+Finger trick: `turnDuration(speed, quarters, queued)` rút ngắn nước đang xoay khi còn
+`queued` nước chờ phía sau, `1/(1 + 0,45·queued)`, nhưng không dưới 35%, để vẫn nhìn rõ từng
+nước. Renderer chỉ biết
 `setColors()`; hình ca OLL/PLL gắn `data-f` cho từng ô nên đổi skin là tô lại tại chỗ.

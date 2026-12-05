@@ -22,6 +22,7 @@
   let view = null;          // CubeRenderer
   const history = new MoveHistory();
   let queue = Promise.resolve();
+  let queued = 0;           // moves waiting in the queue (a finger-trick burst)
   let playback = null;      // {start, flat, cursor, stale, playing}
 
   // -- small helpers -------------------------------------------------------------
@@ -70,8 +71,10 @@
   // -- moving the cube -------------------------------------------------------------
   /** Queue an animated move. `source` is "user", "undo" or "playback". */
   function perform(token, source = "user") {
+    queued++;
     queue = queue.then(async () => {
-      await view.animate(token);
+      queued--;
+      await view.animate(token, queued);
       if (source === "user") history.push(token);
       if (source !== "playback" && playback) playback.stale = true;
       cubeChanged();
@@ -416,6 +419,68 @@
     }
   }
 
+  // -- feel: magnets, click sound, vibration ---------------------------------------------------
+  const FEEL_KEY = "rubik-tutor.feel";
+  let feel = null;
+  let audio = null, noise = null;
+  /**
+   * The click of a magnet: a very short burst of noise through a band-pass filter (the
+   * plastic "tick") over a low decaying tone (the "thock" of the pieces meeting).
+   * Synthesised with Web Audio, so the site ships no sound files.
+   */
+  function magnetClick(strength) {
+    if (feel.vibrate && navigator.vibrate) navigator.vibrate(Math.round(5 + 10 * strength));
+    if (!feel.sound) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    audio = audio || new Ctx();
+    if (audio.state === "suspended") audio.resume();
+    if (!noise) {
+      noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * 0.03), audio.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+    }
+    const t = audio.currentTime;
+    const tick = audio.createBufferSource(); tick.buffer = noise;
+    const band = audio.createBiquadFilter(); band.type = "bandpass";
+    band.frequency.value = 1800 + 1600 * strength; band.Q.value = 1.4;
+    const tickGain = audio.createGain(); tickGain.gain.value = 0.18 + 0.3 * strength;
+    tick.connect(band).connect(tickGain).connect(audio.destination);
+    tick.start(t);
+    const thock = audio.createOscillator(); thock.frequency.value = 150 + 60 * strength;
+    const thockGain = audio.createGain();
+    thockGain.gain.setValueAtTime(0.12 + 0.18 * strength, t);
+    thockGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    thock.connect(thockGain).connect(audio.destination);
+    thock.start(t); thock.stop(t + 0.06);
+  }
+  function applyFeel() {
+    view.magnet = MAGNETS.find((m) => m.id === feel.magnet).strength;
+    $("magnets").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.magnet === feel.magnet));
+    $("feedback").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", feel[b.dataset.key]));
+    try { localStorage.setItem(FEEL_KEY, JSON.stringify(feel)); } catch (e) { /* not saved */ }
+  }
+  function buildFeel() {
+    try { feel = readFeelPrefs(localStorage.getItem(FEEL_KEY)); } catch (e) { feel = readFeelPrefs(null); }
+    for (const m of MAGNETS) {
+      const b = el("button", "", m.name);
+      b.dataset.magnet = m.id;
+      b.onclick = () => { feel.magnet = m.id; applyFeel(); if (m.strength) magnetClick(m.strength); };
+      $("magnets").appendChild(b);
+    }
+    const toggles = [["sound", "🔊 Tiếng click"]];
+    // Only phones and tablets buzz (desktop Chrome has the API but no motor).
+    if (navigator.vibrate && matchMedia("(pointer: coarse)").matches) toggles.push(["vibrate", "📳 Rung"]);
+    for (const [key, label] of toggles) {
+      const b = el("button", "", label);
+      b.dataset.key = key;
+      b.onclick = () => { feel[key] = !feel[key]; applyFeel(); };
+      $("feedback").appendChild(b);
+    }
+    view.onSnap = magnetClick;
+    applyFeel();
+  }
+
   // -- tabs & start-up -------------------------------------------------------------------------
   function selectTab(name) {
     document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
@@ -429,6 +494,7 @@
     applySkin();
     view = new CubeRenderer($("scene"), { ...DATA, colors: COLORS });
     view.speed = +$("speed").value;
+    buildFeel();
     view.setState(DATA.solved);
     const cross = $("crossColor");
     for (const c of FACES) cross.appendChild(Object.assign(el("option", "", COLOR_NAMES[c]), { value: c }));

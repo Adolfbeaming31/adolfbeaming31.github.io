@@ -175,6 +175,28 @@ const INNERS = [
   { id: "blue", name: "Xanh đêm", color: "#1d2b4f" },
 ];
 
+/*
+ * How turning *feels*: magnet strength (renderer3d.js turns it into motion) and the
+ * feedback when a magnet grabs the layer: a click sound and, on phones, a short buzz.
+ */
+const MAGNETS = [
+  { id: "off", name: "Tắt", strength: 0 },
+  { id: "light", name: "Nhẹ", strength: 0.35 },
+  { id: "medium", name: "Vừa", strength: 0.65 },
+  { id: "strong", name: "Mạnh", strength: 1 },
+];
+
+/** Saved feel (JSON from localStorage) -> a valid {magnet, sound, vibrate}. */
+function readFeelPrefs(text) {
+  const prefs = { magnet: "medium", sound: true, vibrate: true };
+  let saved = null;
+  try { saved = JSON.parse(text); } catch (e) { /* missing or corrupt: use defaults */ }
+  if (!saved || typeof saved !== "object") return prefs;
+  if (MAGNETS.some((m) => m.id === saved.magnet)) prefs.magnet = saved.magnet;
+  for (const key of ["sound", "vibrate"]) if (typeof saved[key] === "boolean") prefs[key] = saved[key];
+  return prefs;
+}
+
 /** Hex colour -> [h, s, l] (h in turns, s and l in 0..1), and back. */
 function hexToHsl(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -239,5 +261,5 @@ function readSkinPrefs(text) {
 
 if (typeof module !== "undefined") {
   module.exports = { invertToken, MoveHistory, netLayout, colorCounts, faceOfColor, topViewSVG,
-                     SKINS, FINISHES, BORDERS, INNERS, finishColor, skinStyle, chooseSkin, readSkinPrefs };
+                     SKINS, FINISHES, BORDERS, INNERS, MAGNETS, readFeelPrefs, finishColor, skinStyle, chooseSkin, readSkinPrefs };
 }

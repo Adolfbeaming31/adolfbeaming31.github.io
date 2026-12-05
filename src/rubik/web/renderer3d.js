@@ -5,6 +5,7 @@
  *   - each cubie is a div with six face divs; stickers are coloured children
  *   - a cubie's pose is a 4x4 matrix built from its integer position/orientation
  *   - a move animates the layer with Rodrigues' rotation, then bakes the quarter turn
+ *   - optional magnets: each quarter holds, snaps past its slot and settles
  *
  * Our frame has y pointing up, CSS has y pointing down, so every matrix M is
  * conjugated by F = diag(1, -1, 1) before it becomes a CSS matrix3d().
@@ -44,6 +45,52 @@ function cssMatrix(R, t) {
 /** Ease-in-out curve for animations (0..1 -> 0..1). */
 const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
 
+/*
+ * Magnets. A magnetic speedcube has a small magnet pair at every quarter-turn slot.
+ * Turning one layer therefore feels like this:
+ *   1. hold:  the magnets keep the layer in its slot; it starts slowly
+ *   2. snap:  past the capture point the next magnet pulls it in, faster than the
+ *             finger pushed, so it overshoots the slot a few degrees...
+ *   3. settle: ...and a damped spring brings it back: the "click" you feel and hear.
+ * `strength` (0..1) sets how long the hold lasts and how hard the snap is.
+ * 0 means no magnets: the plain ease, exactly as before.
+ */
+const captureAt = (s) => 0.45 + 0.15 * s;   // fraction of the quarter where the magnet grabs
+
+/** Progress of one quarter turn (0..1 -> 0..1, may overshoot 1 for a moment). */
+function magnetEase(p, strength) {
+  if (!(strength > 0)) return ease(p);
+  const s = Math.min(1, strength), c = captureAt(s);
+  if (p < c) return 0.5 * Math.pow(p / c, 2 + 2 * s);               // 1. held back
+  const u = (p - c) / (1 - c);                                       // 2-3. snap and settle:
+  const k = 9 - 5 * s, w = 2.5 * Math.PI;                            // damping, spring frequency
+  return 1 - 0.5 * (1 - u) * Math.exp(-k * u) * Math.cos(w * u);     // (1 - u) lands exactly on 1
+}
+
+/** Angle travelled, in quarter turns, at time p of a `quarters`-quarter move. */
+function turnProgress(p, quarters, strength) {
+  if (!(strength > 0)) return quarters * ease(p);
+  // Each quarter is its own hold-snap-settle: a half turn clicks on the middle magnet.
+  const t = Math.min(p, 1) * quarters, k = Math.min(Math.floor(t), quarters - 1);
+  return k + magnetEase(t - k, strength);
+}
+
+/** Times (0..1) at which a magnet grabs the layer: when to play the click. */
+function snapTimes(quarters, strength) {
+  if (!(strength > 0)) return [];
+  return Array.from({ length: quarters }, (_, k) => (k + captureAt(Math.min(1, strength))) / quarters);
+}
+
+/**
+ * Duration of a move in ms. `queued` = moves still waiting behind it: a finger-trick
+ * burst (R U R' U' tapped quickly) turns faster and faster, as real hands do, but
+ * never faster than about a third of the normal time, so every move stays visible.
+ */
+function turnDuration(speed, quarters, queued = 0) {
+  const base = (quarters === 2 ? 1.5 : 1) * (900 - speed * 80);
+  return base * Math.max(0.35, 1 / (1 + 0.45 * queued));
+}
+
 class CubeRenderer {
   /**
    * @param {HTMLElement} scene  container; receives the 3D world and pointer events
@@ -58,6 +105,8 @@ class CubeRenderer {
     this.camera = { rx: -28, ry: -38 };
     this.elements = new Map();
     this.speed = 5;           // 1 (slow) .. 10 (fast)
+    this.magnet = 0;          // magnet strength 0..1 (0: no magnets)
+    this.onSnap = null;       // called when a magnet grabs the layer (sound, vibration)
     this.colors = data.colors; // face letter -> CSS colour (a skin may replace it)
     this._enableOrbit();
     new ResizeObserver(() => this.draw()).observe(scene);
@@ -116,20 +165,24 @@ class CubeRenderer {
   /** Apply a move instantly. */
   apply(token) { this.model.apply(token); this.draw(); }
 
-  /** Animate a move; resolves once the move is baked into the model. */
-  animate(token) {
+  /** Animate a move (`queued` moves wait behind it); resolves once it is baked in. */
+  animate(token, queued = 0) {
     return new Promise((resolve) => {
       const { base, quarters } = parseToken(token);
       const axis = this.data.moves[base].axis;
       const turns = quarters === 3 ? -1 : quarters;       // R' = -1 quarter
+      const n = Math.abs(turns), sign = Math.sign(turns);
       const layer = new Set(this.model.layer(base));
       const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const duration = reduce ? 0 : (Math.abs(turns) === 2 ? 1.5 : 1) * (900 - this.speed * 80);
+      const duration = reduce ? 0 : turnDuration(this.speed, n, queued);
+      const snaps = snapTimes(n, this.magnet);
+      let clicked = 0;
       const start = performance.now();
       const frame = (now) => {
         const p = duration ? Math.min(1, (now - start) / duration) : 1;
+        while (clicked < snaps.length && p >= snaps[clicked]) { clicked++; if (this.onSnap) this.onSnap(this.magnet); }
         // Clockwise seen from the face = negative angle about the outward axis.
-        this.draw(layer, rotationMatrix(axis, -turns * ease(p) * Math.PI / 2));
+        this.draw(layer, rotationMatrix(axis, -sign * turnProgress(p, n, this.magnet) * Math.PI / 2));
         if (p < 1) return requestAnimationFrame(frame);
         this.model.apply(token);
         this.draw();
@@ -160,4 +213,6 @@ class CubeRenderer {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { rotationMatrix, cssMatrix, ease };
+if (typeof module !== "undefined") {
+  module.exports = { rotationMatrix, cssMatrix, ease, magnetEase, turnProgress, snapTimes, turnDuration };
+}
