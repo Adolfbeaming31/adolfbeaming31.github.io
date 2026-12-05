@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from .cfop.algorithms import OLL_CORNERS, OLL_EDGES, PLL
+from .cfop import algorithms as algorithm_sets
 from .cfop.solver import ROTATION_TO_BOTTOM, solve_cfop
 from .cube import Cube
 from .cubie import CubieCube, InvalidCube
@@ -19,6 +19,9 @@ from .notation import invert, parse, random_scramble
 from .visual import HTML_COLORS, model_data
 
 MAX_SCRAMBLE_CHARS = 600
+
+#: The algorithm library shown in the app: (title, name of the set in rubik.cfop.algorithms).
+ALGORITHM_SETS = (("OLL — cạnh", "OLL_EDGES"), ("OLL — góc", "OLL_CORNERS"), ("PLL", "PLL"))
 
 #: A solved cube held with yellow on top and green in front (z2 keeps the front face).
 LAST_LAYER_HOLD = Cube().apply("z2")
@@ -205,7 +208,8 @@ def hint(payload: dict) -> dict:
 def algorithms() -> dict:
     """The algorithm library: every case with the picture of the case it solves."""
     sets = []
-    for name, cases in (("OLL — cạnh", OLL_EDGES), ("OLL — góc", OLL_CORNERS), ("PLL", PLL)):
+    for name, key in ALGORITHM_SETS:
+        cases = getattr(algorithm_sets, key)
         sets.append({
             "name": name,
             "cases": [

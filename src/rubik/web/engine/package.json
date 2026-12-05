@@ -1,0 +1,4 @@
+{
+  "//": "Lets Node load these files as ES modules (the browser needs no such hint).",
+  "type": "module"
+}

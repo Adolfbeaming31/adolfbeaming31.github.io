@@ -157,6 +157,8 @@ class CubieCube:
         s = cube.facelets
         # Which face does each colour belong to? Ask the centres.
         face_of = {s[9 * f + 4]: FACES[f] for f in range(6)}
+        if len(face_of) != 6:
+            raise InvalidCube("two centres show the same colour", "colors")
         s = [face_of[c] for c in s]
 
         cp, co = [], []

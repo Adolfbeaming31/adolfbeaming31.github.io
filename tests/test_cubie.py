@@ -130,3 +130,13 @@ def test_random_state_is_valid_and_reproducible():
         s.verify()
         assert CubieCube.from_cube(s.to_cube()) == s
     assert len(set(states)) == 20
+
+
+def test_two_centres_of_the_same_colour_are_invalid():
+    # Swap a white centre sticker with a red edge sticker: counts stay 9 each, but
+    # two centres are now red and no centre is white.
+    s = list(Cube().facelets)
+    s[4], s[10] = s[10], s[4]
+    with pytest.raises(InvalidCube) as info:
+        CubieCube.from_cube(Cube("".join(s)))
+    assert info.value.kind == "colors"
