@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .cfop.solver import CfopSolution, Step, solve_cfop
+from .cfop.solver import ROTATION_TO_BOTTOM, CfopSolution, Step, solve_cfop
 from .cfop.stages import SLOTS, cross_solved, f2l_solved, oll_solved, slot_solved, solved_up_to_auf
 from .cube import FACE_TURNS, Cube
 from .cubie import CubieCube
@@ -106,19 +106,29 @@ class Hint:
             return "Khối Rubik đã được giải xong!"
         kind = "tối ưu (đã chứng minh ngắn nhất)" if self.shortest.optimal else "gần tối ưu (thuật toán hai pha)"
         lines = [f"Giai đoạn hiện tại: {self.stage}"]
-        if self.next_step is not None:
+        if self.cfop and self.cfop.steps[0].stage == "Rotation":
+            lines.append(f"Trước tiên: {self.cfop.steps[0].explanation}")
+        if self.next_step is not None and self.next_step.stage != "Rotation":
             lines.append(f"Bước CFOP tiếp theo — {self.next_step.title}: {' '.join(self.next_step.moves)}")
             lines.append(f"  {self.next_step.explanation}")
-        lines.append(f"Lời giải ngắn nhất tìm được ({len(self.shortest.moves)} nước, {kind}):")
+        elif self.next_step is not None:
+            following = next((s for s in self.cfop.steps[1:] if s.moves), None)
+            if following is not None:
+                lines.append(f"Bước CFOP tiếp theo — {following.title}: {' '.join(following.moves)}")
+                lines.append(f"  {following.explanation}")
+        lines.append(f"Lời giải ngắn nhất tìm được ({len(self.shortest.moves)} nước, {kind}; giữ nguyên hướng cầm hiện tại):")
         lines.append("  " + " ".join(self.shortest.moves))
         return "\n".join(lines)
 
 
-def hint(cube: Cube) -> Hint:
-    """Both kinds of help for the cube in hand (cross assumed on the D face)."""
-    stage = cfop_stage(cube)
+def hint(cube: Cube, cross_face: str = "D") -> Hint:
+    """Both kinds of help for the cube in hand.
+
+    :param cross_face: the face holding the player's cross colour (D by default).
+    """
+    stage = cfop_stage(cube.apply(ROTATION_TO_BOTTOM[cross_face]))
     if stage == "Solved":
         return Hint(stage, None, Shortest([], True), None)
-    cfop = solve_cfop(cube)
+    cfop = solve_cfop(cube, cross_face=cross_face)
     next_step = next((s for s in cfop.steps if s.moves), None)
     return Hint(stage, next_step, shortest_solution(cube), cfop)
