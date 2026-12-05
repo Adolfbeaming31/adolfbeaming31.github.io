@@ -148,6 +148,33 @@ const FINISHES = [
   { id: "matte", name: "Matte (nhám)" },
 ];
 
+/*
+ * The frame around each tile is a third, independent choice. "on" keeps the skin's
+ * own look (black border on a stickered cube, thin seam on a stickerless one); "none"
+ * is edge-to-edge ("tràn viền"): the tile covers the whole face of the piece, and the
+ * face covers the full 60 px pitch, so neighbouring tiles touch. Only a faint shaded
+ * line (CSS) keeps the nine tiles of a solved face apart.
+ */
+const BORDERS = [
+  { id: "on", name: "Có viền" },
+  { id: "none", name: "Tràn viền" },
+];
+
+/*
+ * The inner plastic ("ruột"). On a real cube it is the body itself: around the stickers
+ * of a stickered cube, in the seams of a stickerless one, and on the inner faces you see
+ * mid-turn. Cubes ship with black, white, ivory or grey internals, so this choice simply
+ * replaces the skin's body colour; "skin" keeps the skin's own.
+ */
+const INNERS = [
+  { id: "skin", name: "Theo skin", color: null },
+  { id: "black", name: "Đen", color: "#111214" },
+  { id: "ivory", name: "Trắng ngà", color: "#eee4c8" },
+  { id: "white", name: "Trắng", color: "#f5f5f3" },
+  { id: "grey", name: "Xám khói", color: "#5a5d64" },
+  { id: "blue", name: "Xanh đêm", color: "#1d2b4f" },
+];
+
 /** Hex colour -> [h, s, l] (h in turns, s and l in 0..1), and back. */
 function hexToHsl(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -175,13 +202,16 @@ function finishColor(hex, finish) {
   return hslToHex([h, s * 0.82, l + (0.5 - l) * 0.06]);
 }
 
-/** Everything the renderer needs for skin `id` with surface `finish`. */
-function skinStyle(id, finish) {
+/** Everything the renderer needs: skin `id`, surface `finish`, frame `border`, plastic `inner`. */
+function skinStyle(id, finish, border = "on", inner = "skin") {
   const skin = SKINS.find((s) => s.id === id) || SKINS[0];
   const colors = Object.fromEntries(Object.entries(skin.colors).map(([f, c]) => [f, finishColor(c, finish)]));
+  // Edge-to-edge: a hair over 60 px so anti-aliasing never opens a dark hairline.
+  const [face, inset, radius] = border === "none" ? [60.5, 0, 2] : [skin.face, skin.inset, skin.radius];
+  const body = (INNERS.find((i) => i.id === inner) || INNERS[0]).color || skin.body;
   return {
-    id: skin.id, kind: skin.kind, finish, colors,
-    vars: { "--body": skin.body, "--face": skin.face + "px", "--inset": skin.inset + "px", "--sticker-radius": skin.radius + "px" },
+    id: skin.id, kind: skin.kind, finish, border: border === "none" ? "none" : "on", colors,
+    vars: { "--body": body, "--face": face + "px", "--inset": inset + "px", "--sticker-radius": radius + "px" },
   };
 }
 
@@ -192,20 +222,22 @@ function skinStyle(id, finish) {
 function chooseSkin(prefs, id) {
   const skin = SKINS.find((s) => s.id === id);
   if (!skin) return { ...prefs };
-  return { skin: skin.id, finish: skin.finish || prefs.finish };
+  return { ...prefs, skin: skin.id, finish: skin.finish || prefs.finish };
 }
 
-/** Saved choice (a JSON string from localStorage) -> a valid {skin, finish}. */
+/** Saved choice (a JSON string from localStorage) -> a valid {skin, finish, border, inner}. */
 function readSkinPrefs(text) {
-  const prefs = { skin: SKINS[0].id, finish: FINISHES[0].id };
+  const prefs = { skin: SKINS[0].id, finish: FINISHES[0].id, border: BORDERS[0].id, inner: INNERS[0].id };
   let saved = null;
   try { saved = JSON.parse(text); } catch (e) { /* missing or corrupt: use defaults */ }
   if (saved && SKINS.some((s) => s.id === saved.skin)) prefs.skin = saved.skin;
   if (saved && FINISHES.some((f) => f.id === saved.finish)) prefs.finish = saved.finish;
+  if (saved && BORDERS.some((b) => b.id === saved.border)) prefs.border = saved.border;
+  if (saved && INNERS.some((i) => i.id === saved.inner)) prefs.inner = saved.inner;
   return prefs;
 }
 
 if (typeof module !== "undefined") {
   module.exports = { invertToken, MoveHistory, netLayout, colorCounts, faceOfColor, topViewSVG,
-                     SKINS, FINISHES, finishColor, skinStyle, chooseSkin, readSkinPrefs };
+                     SKINS, FINISHES, BORDERS, INNERS, finishColor, skinStyle, chooseSkin, readSkinPrefs };
 }

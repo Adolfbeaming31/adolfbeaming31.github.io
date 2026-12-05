@@ -351,17 +351,17 @@
     return box;
   }
 
-  // -- skins: body, sticker colours and surface finish ---------------------------------------
+  // -- skins: body, sticker colours, surface finish, frame and inner plastic ---------------------------------------
   const SKIN_KEY = "rubik-tutor.skin";
   let skinPrefs = null;
   function loadSkinPrefs() {
     try { return readSkinPrefs(localStorage.getItem(SKIN_KEY)); } catch (e) { return readSkinPrefs(null); }
   }
   function applySkin() {
-    const style = skinStyle(skinPrefs.skin, skinPrefs.finish);
+    const style = skinStyle(skinPrefs.skin, skinPrefs.finish, skinPrefs.border, skinPrefs.inner);
     const scene = $("scene");
     for (const [name, value] of Object.entries(style.vars)) scene.style.setProperty(name, value);
-    scene.className = `scene skin-${style.kind} finish-${style.finish}`;
+    scene.className = `scene skin-${style.kind} finish-${style.finish} border-${style.border}`;
     COLORS = style.colors;
     if (view) view.setColors(COLORS);
     // Pictures already on the page (case views, palette, colour net) follow the skin too.
@@ -369,7 +369,11 @@
     document.querySelectorAll("#palette .swatch").forEach((b) => { b.style.background = COLORS[b.dataset.f]; });
     if (editor) drawEditor();
     $("skins").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.skin === skinPrefs.skin));
-    [...$("finishes").querySelectorAll("button")].forEach((b) => b.setAttribute("aria-pressed", b.dataset.finish === skinPrefs.finish));
+    $("finishes").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.finish === skinPrefs.finish));
+    $("borders").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.border === skinPrefs.border));
+    $("inners").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.inner === skinPrefs.inner));
+    // "Theo skin" shows the current skin's own body colour.
+    $("inners").querySelector("[data-inner=skin] .dot").style.background = SKINS.find((s) => s.id === style.id).body;
     $("skinNote").textContent = SKINS.find((s) => s.id === style.id).description;
     try { localStorage.setItem(SKIN_KEY, JSON.stringify(skinPrefs)); } catch (e) { /* private mode: not saved */ }
   }
@@ -393,6 +397,22 @@
       b.dataset.finish = finish.id;
       b.onclick = () => { skinPrefs.finish = finish.id; applySkin(); };
       $("finishes").appendChild(b);
+    }
+    for (const border of BORDERS) {
+      const b = el("button", "", border.name);
+      b.dataset.border = border.id;
+      b.onclick = () => { skinPrefs.border = border.id; applySkin(); };
+      $("borders").appendChild(b);
+    }
+    for (const inner of INNERS) {
+      const b = el("button");
+      b.dataset.inner = inner.id;
+      const dot = el("span", "dot");
+      dot.setAttribute("aria-hidden", "true");
+      if (inner.color) dot.style.background = inner.color;
+      b.append(dot, el("span", "", inner.name));
+      b.onclick = () => { skinPrefs.inner = inner.id; applySkin(); };
+      $("inners").appendChild(b);
     }
   }
 

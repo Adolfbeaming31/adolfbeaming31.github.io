@@ -144,8 +144,8 @@ def test_skin_style_and_saved_preferences():
     assert st["finish"] == "matte" and st["kind"] == "stickerless"
     assert set(st["colors"]) == set("URFDLB")
     assert set(st["vars"]) == {"--body", "--face", "--inset", "--sticker-radius"}
-    assert out["good"] == {"skin": "pastel", "finish": "uv"}
-    default = {"skin": "classic", "finish": "uv"}
+    assert out["good"] == {"skin": "pastel", "finish": "uv", "border": "on", "inner": "skin"}  # saved before borders existed
+    default = {"skin": "classic", "finish": "uv", "border": "on", "inner": "skin"}
     assert out["bad"] == out["garbage"] == out["empty"] == default
 
 
@@ -165,11 +165,55 @@ def test_brand_skins_are_labelled_as_approximations():
 
 def test_choosing_a_brand_skin_adopts_its_usual_finish():
     out = js("""
-        const p = {skin: 'classic', finish: 'uv'};
+        const p = {skin: 'classic', finish: 'uv', border: 'none'};
         const moyu = L.SKINS.find(s => s.brand === 'MoYu');
-        return [L.chooseSkin(p, moyu.id), L.chooseSkin({skin: moyu.id, finish: 'uv'}, 'pastel'), p, moyu.finish];
+        return [L.chooseSkin(p, moyu.id), L.chooseSkin({skin: moyu.id, finish: 'uv', border: 'on'}, 'pastel'), p, moyu.finish];
     """)
     adopted, kept, original, moyu_finish = out
     assert adopted["finish"] == moyu_finish and adopted["skin"] != "classic"
-    assert kept == {"skin": "pastel", "finish": "uv"}           # style skins keep your finish
-    assert original == {"skin": "classic", "finish": "uv"}      # no mutation
+    assert adopted["border"] == "none"                          # the border choice is yours
+    assert kept == {"skin": "pastel", "finish": "uv", "border": "on"}   # style skins keep your finish
+    assert original == {"skin": "classic", "finish": "uv", "border": "none"}  # no mutation
+
+
+def test_edge_to_edge_border_removes_the_black_frame_for_any_skin():
+    out = js("""
+        return {
+          borders: L.BORDERS.map(b => b.id),
+          on: L.skinStyle('classic', 'uv', 'on'),
+          none: L.SKINS.map(s => L.skinStyle(s.id, 'matte', 'none')),
+          saved: L.readSkinPrefs('{"skin":"brand-gan","finish":"uv","border":"none"}'),
+          odd: L.readSkinPrefs('{"border":"thick"}').border,
+        };
+    """)
+    assert out["borders"] == ["on", "none"]
+    assert out["on"]["border"] == "on" and out["on"]["vars"]["--inset"] == "4px"   # the skin's own frame
+    for st in out["none"]:
+        # Tile = whole face: no inset, and the face covers the full 60 px pitch, so no
+        # black seam shows between neighbouring pieces either.
+        assert st["border"] == "none"
+        assert st["vars"]["--inset"] == "0px"
+        assert float(st["vars"]["--face"].removesuffix("px")) >= 60
+    assert out["saved"] == {"skin": "brand-gan", "finish": "uv", "border": "none", "inner": "skin"}
+    assert out["odd"] == "on"
+
+
+def test_inner_plastic_colour_overrides_the_body():
+    out = js("""
+        return {
+          inners: L.INNERS,
+          own: L.skinStyle('pastel', 'uv', 'on', 'skin').vars['--body'],
+          pastel: L.SKINS.find(s => s.id === 'pastel').body,
+          ivory: L.skinStyle('classic', 'uv', 'on', 'ivory').vars['--body'],
+          saved: L.readSkinPrefs('{"inner":"ivory"}').inner,
+          odd: L.readSkinPrefs('{"inner":"rainbow"}').inner,
+          kept: L.chooseSkin({skin: 'classic', finish: 'uv', border: 'on', inner: 'black'}, 'brand-gan').inner,
+        };
+    """)
+    ids = [i["id"] for i in out["inners"]]
+    assert ids[0] == "skin" and {"black", "ivory"} <= set(ids)        # "theo skin" is the default
+    for inner in out["inners"][1:]:
+        assert inner["name"] and re.fullmatch(r"#[0-9a-f]{6}", inner["color"])
+    ivory = next(i["color"] for i in out["inners"] if i["id"] == "ivory")
+    assert out["own"] == out["pastel"] and out["ivory"] == ivory
+    assert out["saved"] == "ivory" and out["odd"] == "skin" and out["kept"] == "black"

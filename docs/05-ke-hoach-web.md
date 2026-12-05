@@ -139,5 +139,13 @@ Skin *theo hãng* (Rubik's, GAN, MoYu, QiYi) chỉ là cách phối ba thành ph
 dáng vẻ quen thuộc của hãng. Hãng không công bố mã màu, nên đây là màu phỏng theo: tên luôn
 là "Kiểu <hãng>", mô tả ghi "màu gần đúng", không vẽ logo (test kiểm tra cả hai điều này).
 Mỗi skin hãng mang theo bề mặt hãng đó hay dùng (`chooseSkin()`), skin phong cách thì giữ
-bề mặt người dùng đang chọn. Renderer chỉ biết
+bề mặt người dùng đang chọn.
+
+Hai lựa chọn nữa độc lập với skin, vì khối thật cũng tách như vậy:
+
+- **Viền** (`BORDERS`): "có viền" giữ dáng skin; "tràn viền" cho ô phủ kín mặt mảnh
+  (`--inset: 0`) và mặt mảnh phủ kín bước lưới 60px (`--face: 60.5px`, nhỉnh hơn nửa điểm
+  ảnh để khử răng cưa không mở ra khe tối). Chỉ còn một đường bóng mờ giữa các ô.
+- **Bên trong** (`INNERS`): nhựa ruột chính là thân khối — viền quanh sticker, khe của khối
+  stickerless, mặt trong lộ ra khi đang xoay — nên lựa chọn này chỉ thay `--body`. Renderer chỉ biết
 `setColors()`; hình ca OLL/PLL gắn `data-f` cho từng ô nên đổi skin là tô lại tại chỗ.

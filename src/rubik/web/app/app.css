@@ -71,6 +71,10 @@ h2 { font-size: 16px; margin: 18px 0 6px; }
 /* Stickerless: the coloured plastic *is* the piece, so the tile fills almost the whole face. */
 .scene.skin-stickerless .sticker { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
 .scene.skin-stickerless.finish-uv .sticker { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1), inset 0 2px 0 rgba(255, 255, 255, .4); }
+/* Edge-to-edge ("tràn viền"): tiles touch; a faint shaded line is all that separates them.
+   Selectors carry one class more than the rules above so they win in any skin/finish. */
+.scene.border-none .face .sticker { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16); }
+.scene.border-none.finish-uv .face .sticker { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), inset 0 2px 0 rgba(255, 255, 255, .4); }
 
 .skin-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .skin-picker button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; font-size: 14px; }
@@ -78,7 +82,9 @@ h2 { font-size: 16px; margin: 18px 0 6px; }
 .skin-group { grid-column: 1 / -1; margin: 6px 0 0; font-size: 13px; color: #8d97a8; }
 .skin-preview { display: grid; grid-template-columns: repeat(3, 9px); gap: 1px; padding: 2px; border-radius: 4px; flex: none; }
 .skin-preview i { width: 9px; height: 9px; border-radius: 2px; }
-.finishes { display: flex; gap: 6px; align-items: center; margin: 10px 0 2px; font-size: 14px; color: #b8c1d1; }
+.finishes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 2px; font-size: 14px; color: #b8c1d1; }
+.finishes button { display: inline-flex; align-items: center; gap: 6px; }
+.finishes .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .35); }
 .skin-note { color: #8d97a8; font-size: 13px; margin: 6px 0 0; }
 
 .history { display: flex; gap: 4px; overflow-x: auto; min-height: 30px; padding: 4px 0; scrollbar-width: thin; }
