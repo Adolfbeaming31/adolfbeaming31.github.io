@@ -1,0 +1,23 @@
+# systemd *user* service for the rubik-tutor web app.
+#
+# Install:   cp deploy/rubik-tutor.service ~/.config/systemd/user/
+#            systemctl --user daemon-reload && systemctl --user enable --now rubik-tutor
+# Expose on the tailnet (HTTPS, tailnet only):
+#            tailscale serve --bg --https=8447 http://127.0.0.1:18447
+#
+# The server binds to 127.0.0.1 only; Tailscale terminates HTTPS and proxies to it.
+[Unit]
+Description=Gia sư Rubik - educational Rubik's cube web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/data/tqlong/rubik
+ExecStart=/data/tqlong/rubik/.venv/bin/rubik serve --host 127.0.0.1 --port 18447
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

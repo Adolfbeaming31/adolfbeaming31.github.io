@@ -34,6 +34,24 @@ rubik alg "R U R' U'"                           # nghịch đảo, gương, đ�
 Nhập khối thật đang cầm: `--facelets` + 54 chữ cái `U R F D L B` (màu của tâm từng mặt),
 thứ tự mặt U, R, F, D, L, B, mỗi mặt đọc từ trái sang phải, trên xuống dưới.
 
+## Ứng dụng web
+
+```bash
+rubik serve --port 8447            # mở http://127.0.0.1:8447
+```
+
+Trang web gồm: khối 3D xoay được (nút bấm, bàn phím, hoàn tác), **Giải** (CFOP / hai pha /
+ngắn nhất, phát lại từng bước), **Gợi ý**, **Nhập khối** (tô màu khối thật, báo đúng định
+luật bị vi phạm) và **Công thức** (thư viện OLL/PLL có hình).
+
+Chạy lâu dài và chia sẻ trong tailnet (xem `deploy/rubik-tutor.service`):
+
+```bash
+cp deploy/rubik-tutor.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now rubik-tutor
+sudo tailscale serve --bg --https=8447 http://127.0.0.1:18447
+```
+
 ## Kiến trúc
 
 ```
