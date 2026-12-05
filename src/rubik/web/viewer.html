@@ -16,7 +16,7 @@
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
   .stage-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
   #scene { height: 420px; perspective: 1100px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; user-select: none; }
-  #world { position: relative; width: 0; height: 0; transform-style: preserve-3d; }
+  .cube-world { position: relative; width: 0; height: 0; transform-style: preserve-3d; }
   .cubie { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
   .face { position: absolute; width: 56px; height: 56px; left: -28px; top: -28px; background: #16181d; border-radius: 6px; backface-visibility: hidden; }
   .face .sticker { position: absolute; inset: 4px; border-radius: 5px; }
@@ -45,7 +45,7 @@
 </header>
 <main>
   <section class="stage-box">
-    <div id="scene"><div id="world"></div></div>
+    <div id="scene"></div>
     <div class="controls">
       <button id="reset" title="Về trạng thái ban đầu">⏮</button>
       <button id="prev" title="Lùi một nước">◀</button>
@@ -60,6 +60,7 @@
 </main>
 <script>
 /*__MODEL_JS__*/
+/*__RENDERER_JS__*/
 </script>
 <script>
 "use strict";
@@ -71,100 +72,14 @@ const DATA = /*__DATA_JSON__*/;
 const flat = [];
 DATA.steps.forEach((step, s) => step.moves.forEach((m, k) => flat.push({ move: m, step: s, k })));
 let cursor = 0;            // number of moves already applied
-let model = null;          // CubeModel (see cube_model.js)
 let busy = false, playing = false;
 
-// ---------------------------------------------------------------------------
-// 3D rendering with CSS transforms. Our frame has y pointing up; CSS has y down,
-// so every matrix M is conjugated by F = diag(1, -1, 1) before use.
-// ---------------------------------------------------------------------------
-const SIZE = 60;
-const world = document.getElementById("world");
-const FACE_CSS = {  // local sticker normal -> transform of a face div
-  "1,0,0": "rotateY(90deg)", "-1,0,0": "rotateY(-90deg)",
-  "0,1,0": "rotateX(90deg)", "0,-1,0": "rotateX(-90deg)",
-  "0,0,1": "", "0,0,-1": "rotateY(180deg)",
-};
-let camera = { rx: -28, ry: -38 };
-const elements = new Map();  // cubie -> div
-
-function rotationMatrix(axis, angle) {  // Rodrigues' formula, floats
-  const [x, y, z] = axis, c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
-  return [
-    [c + x * x * t, x * y * t - z * s, x * z * t + y * s],
-    [y * x * t + z * s, c + y * y * t, y * z * t - x * s],
-    [z * x * t - y * s, z * y * t + x * s, c + z * z * t],
-  ];
-}
-const mm = (a, b) => a.map((r) => [0, 1, 2].map((j) => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
-const mv = (m, v) => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
-
-function cssTransform(cubie, anim) {
-  let R = cubie.orient, t = cubie.pos.map((v) => v * SIZE);
-  if (anim) { R = mm(anim, R); t = mv(anim, t); }
-  const f = [1, -1, 1], m = (i, j) => R[i][j] * f[i] * f[j];
-  return `matrix3d(${m(0,0)},${m(1,0)},${m(2,0)},0,${m(0,1)},${m(1,1)},${m(2,1)},0,` +
-         `${m(0,2)},${m(1,2)},${m(2,2)},0,${t[0]},${-t[1]},${t[2]},1)`;
-}
-
-function build() {
-  model = new CubeModel(DATA.geometry, DATA.moves, DATA.start);
-  world.innerHTML = "";
-  elements.clear();
-  for (const cubie of model.cubies) {
-    if (cubie.home.every((v) => v === 0)) continue;  // the hidden core
-    const el = document.createElement("div");
-    el.className = "cubie";
-    for (const [normal, css] of Object.entries(FACE_CSS)) {
-      const face = document.createElement("div");
-      face.className = "face";
-      face.style.transform = `${css} translateZ(${SIZE / 2 - 1}px)`;
-      const sticker = cubie.stickers.find((s) => s.normal.join(",") === normal);
-      if (sticker) {
-        const st = document.createElement("div");
-        st.className = "sticker";
-        st.style.background = DATA.colors[sticker.color];
-        face.appendChild(st);
-      }
-      el.appendChild(face);
-    }
-    world.appendChild(el);
-    elements.set(cubie, el);
-  }
-  draw();
-}
-
-function draw(animCubies, anim) {
-  world.style.transform = `rotateX(${camera.rx}deg) rotateY(${camera.ry}deg)`;
-  for (const [cubie, el] of elements) {
-    el.style.transform = cssTransform(cubie, animCubies && animCubies.has(cubie) ? anim : null);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Animating one move: rotate the layer smoothly, then bake it into the model.
-// ---------------------------------------------------------------------------
+// 3D drawing lives in renderer3d.js (shared with the web app).
+const view = new CubeRenderer(document.getElementById("scene"), DATA);
+function build() { view.setState(DATA.start); }
 function animate(token) {
-  return new Promise((resolve) => {
-    const { base, quarters } = parseToken(token);
-    const axis = DATA.moves[base].axis;
-    const turns = quarters === 3 ? -1 : quarters;          // R' = -1 quarter
-    const layer = new Set(model.layer(base));
-    const speed = +document.getElementById("speed").value;
-    const duration = (Math.abs(turns) === 2 ? 1.5 : 1) * (900 - speed * 80);
-    const start = performance.now();
-    function frame(now) {
-      const p = Math.min(1, (now - start) / duration);
-      const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      // Clockwise seen from the face = negative angle about the outward axis.
-      draw(layer, rotationMatrix(axis, -turns * eased * Math.PI / 2));
-      if (p < 1) return requestAnimationFrame(frame);
-      model.apply(token);
-      draw();
-      resolve();
-    }
-    requestAnimationFrame(frame);
-  });
+  view.speed = +document.getElementById("speed").value;
+  return view.animate(token);
 }
 
 const inverse = (t) => t.endsWith("'") ? t.slice(0, -1) : t.endsWith("2") ? t : t + "'";
@@ -180,8 +95,8 @@ async function prev() {
 function jump(target) {  // instant: rebuild and apply without animation
   if (busy) return;
   build();
-  for (cursor = 0; cursor < target; cursor++) model.apply(flat[cursor].move);
-  draw(); refresh();
+  for (cursor = 0; cursor < target; cursor++) view.model.apply(flat[cursor].move);
+  view.draw(); refresh();
 }
 async function play() {
   playing = !playing; refresh();
@@ -201,8 +116,9 @@ function renderSteps() {
     div.className = "step"; div.id = "step-" + s;
     const first = offset;
     div.onclick = () => jump(first);
-    div.innerHTML = `<div class="stage">${step.stage}</div><div class="title"></div>` +
+    div.innerHTML = `<div class="stage"></div><div class="title"></div>` +
                     `<div class="moves"></div><div class="explain"></div>`;
+    div.querySelector(".stage").textContent = step.stage;
     div.querySelector(".title").textContent = step.title;
     div.querySelector(".explain").textContent = step.explanation;
     const moves = div.querySelector(".moves");
@@ -227,17 +143,6 @@ function refresh() {
   document.getElementById("status").textContent = `Nước ${cursor}/${flat.length}`;
   document.getElementById("play").textContent = playing ? "⏸ Dừng" : "▶ Chạy";
 }
-
-// Drag to orbit the camera.
-let drag = null;
-const scene = document.getElementById("scene");
-scene.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, ...camera }; scene.setPointerCapture(e.pointerId); });
-scene.addEventListener("pointermove", (e) => {
-  if (!drag) return;
-  camera = { ry: drag.ry + (e.clientX - drag.x) * 0.4, rx: Math.max(-89, Math.min(89, drag.rx - (e.clientY - drag.y) * 0.4)) };
-  draw();
-});
-scene.addEventListener("pointerup", () => { drag = null; });
 
 document.getElementById("title").textContent = DATA.title;
 document.getElementById("scramble").textContent = DATA.subtitle;

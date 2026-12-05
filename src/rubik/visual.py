@@ -56,6 +56,7 @@ def viewer_html(start: Cube, steps: Iterable[dict], title: str, subtitle: str = 
     html = _asset("viewer.html")
     html = html.replace("__TITLE__", title.replace("<", "&lt;"))
     html = html.replace("/*__MODEL_JS__*/", _asset("cube_model.js"))
+    html = html.replace("/*__RENDERER_JS__*/", _asset("renderer3d.js"))
     return html.replace("/*__DATA_JSON__*/", payload)
 
 

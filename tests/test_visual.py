@@ -73,3 +73,32 @@ def test_cfop_page_lists_every_step():
     html = cfop_html(solution, scramble)
     for step in solution.steps:
         assert json.dumps(step.title, ensure_ascii=False) in html
+
+
+def run_node(script: str) -> str:
+    return subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_renderer_maths():
+    """Quarter-turn rotation matches the integer model; the CSS matrix flips y."""
+    renderer = resources.files("rubik.web").joinpath("renderer3d.js")
+    model = resources.files("rubik.web").joinpath("cube_model.js")
+    out = run_node(f"""
+        const r = require({json.dumps(str(renderer))});
+        const m = require({json.dumps(str(model))});
+        const axis = [1, 0, 0], v = [0, 0, 1];
+        const R = r.rotationMatrix(axis, -Math.PI / 2);   // clockwise quarter seen from +x
+        const fv = R.map(row => Math.round(row[0]*v[0] + row[1]*v[1] + row[2]*v[2]));
+        const iv = m.rotateQuarter(v, axis);
+        const I = [[1,0,0],[0,1,0],[0,0,1]];
+        process.stdout.write(JSON.stringify({{fv, iv, css: r.cssMatrix(I, [0, 60, 0])}}));
+    """)
+    data = json.loads(out)
+    assert data["fv"] == data["iv"] == [0, 1, 0]  # front goes up, as R should do
+    assert data["css"].endswith("0,-60,0,1)")       # "up" in our frame is negative y in CSS
+
+
+def test_viewer_embeds_the_shared_renderer():
+    html = moves_html(Cube(), ["R"], "Demo")
+    assert "class CubeRenderer" in html and "/*__RENDERER_JS__*/" not in html
