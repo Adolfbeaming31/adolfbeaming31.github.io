@@ -75,7 +75,7 @@ def power(perm: Permutation, n: int) -> Permutation:
 # Every basic move = (rotation axis, selected layers). Slices follow the face that
 # gives them their direction, by convention: M like L, E like D, S like F.
 _ALL = frozenset({-1, 0, 1})
-_BASIC_MOVES: dict[str, tuple[Vec, frozenset[int]]] = {
+BASIC_MOVES: dict[str, tuple[Vec, frozenset[int]]] = {
     **{face: (FACE_NORMALS[face], frozenset({1})) for face in FACES},
     **{face.lower(): (FACE_NORMALS[face], frozenset({1, 0})) for face in FACES},
     "M": (FACE_NORMALS["L"], frozenset({0})),
@@ -89,7 +89,7 @@ _BASIC_MOVES: dict[str, tuple[Vec, frozenset[int]]] = {
 
 def _build_move_table() -> dict[str, Permutation]:
     table: dict[str, Permutation] = {}
-    for name, (axis, layers) in _BASIC_MOVES.items():
+    for name, (axis, layers) in BASIC_MOVES.items():
         quarter = _quarter_turn(axis, layers)
         table[name] = quarter
         table[name + "2"] = power(quarter, 2)
