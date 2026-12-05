@@ -61,6 +61,7 @@ Rubik nên được tái sử dụng cho toàn khối, cho cross và cho từng 
 | [Bài 2 — Máy tìm kiếm](docs/02-tim-kiem.md) | BFS/IDDFS/IDA*, cắt tỉa, pattern database, hai pha Kociemba |
 | [Bài 3 — CFOP](docs/03-cfop.md) | lộ trình học cho người chơi, nhận diện trường hợp |
 | [Bài 4 — TDD và code sạch](docs/04-tdd-va-clean-code.md) | đọc lịch sử git như một khoá học, kỹ thuật test |
+| [Kế hoạch — Ứng dụng web](docs/05-ke-hoach-web.md) | facelet hay cubie? kiến trúc web, các giai đoạn tiếp theo |
 
 Ví dụ chạy được: `examples/state_space.py` (không gian trạng thái bùng nổ ra sao),
 `examples/compare_search.py` (BFS vs IDDFS vs IDA*).

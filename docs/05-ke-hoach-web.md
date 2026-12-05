@@ -1,0 +1,92 @@
+# Kế hoạch — Ứng dụng web tương tác
+
+> Trạng thái: **đề xuất** (chưa triển khai). Mỗi giai đoạn = 1–2 commit, theo TDD.
+
+## 1. Quyết định nền tảng: facelet hay cubie?
+
+Không mô hình nào "tốt hơn" tuyệt đối. Mỗi mô hình mạnh ở một tầng, và dự án dùng cả ba
+theo một đường ống: **facelet → cubie → toạ độ**.
+
+| Tiêu chí | Facelet (54 nhãn dán) | Cubie (20 mảnh) | Toạ độ (số nguyên) |
+|---|---|---|---|
+| Gần với thứ người chơi nhìn thấy | ✅ đúng như mắt thấy | ❌ trừu tượng | ❌ |
+| Nhập khối thật, vẽ hình | ✅ trực tiếp | cần chuyển đổi | ❌ |
+| Mọi loại nước đi (M, r, x, y, z) | ✅ sinh từ hình học | ❌ chỉ 18 nước mặt (tâm cố định) | ❌ |
+| Biểu diễn được trạng thái **không** giải được | ❌ có (cần kiểm tra) | ✅ lộ rõ 3 định luật | — |
+| Phép nhân, nghịch đảo, cấu trúc nhóm | khó thấy | ✅ tự nhiên | — |
+| Nền cho tìm kiếm (bảng nước đi, pattern DB) | ❌ | ✅ nguồn của toạ độ | ✅ |
+| Tốc độ một nước đi (Python, đo thật) | ~2,3 µs | ~6,6 µs | **~0,12 µs** |
+
+Bài học từ số đo: trong Python, nhân cubie còn *chậm hơn* hoán vị chuỗi 54 ký tự (dựng 4
+tuple). Lợi thế thật của cubie không phải tốc độ từng phép, mà là **cấu trúc**: nó cho ta
+định luật chẵn lẻ/xoay/lật, phép nhân nhóm, và từ đó sinh ra *toạ độ* — nhanh hơn ~20 lần
+và có thể dựng pattern database.
+
+**Quy tắc cho ứng dụng web:**
+
+* Trình duyệt chỉ cần **facelet** (hiển thị, hoạt ảnh, nhập liệu) — chính là `cube_model.js`.
+* Mọi tính toán (kiểm tra hợp lệ, giải, gợi ý) dùng **cubie/toạ độ** ở Python.
+* Giao tiếp giữa hai bên bằng **chuỗi facelet 54 ký tự** — định dạng đơn giản, ai cũng đọc được.
+
+## 2. Kiến trúc đề xuất: "Python là bộ não, trình duyệt là mắt và tay"
+
+```
+Trình duyệt (ES modules, không build, không thư viện)
+  cube_model.js   mô hình facelet (đã có, đã test với Node)
+  renderer3d.js   vẽ 3D bằng CSS (tách từ viewer.html)
+  net_editor.js   tô màu lưới để nhập khối thật
+  api.js          gọi JSON API
+  app.js          các tab: Chơi · Nhập khối · Giải & học · Công thức · Phòng thí nghiệm
+        │  JSON (facelets 54 ký tự)
+        ▼
+Python (thư viện chuẩn: http.server)
+  rubik/api.py     hàm thuần: dict vào → dict ra (test không cần HTTP)
+  rubik/server.py  lớp mỏng: định tuyến URL → api.py   (`rubik serve`)
+        │
+        ▼
+  thư viện hiện có: cube, cubie, twophase, cfop, tutor
+```
+
+Vì sao không viết lại bộ giải bằng JavaScript? Vì sẽ thành **hai nguồn sự thật**. Phương
+án khác (giai đoạn 8): chạy chính gói Python trong trình duyệt bằng **Pyodide** để có bản
+tĩnh, không cần server, chia sẻ được như một trang web.
+
+### API (bản nháp)
+
+| Phương thức | Đường dẫn | Vào | Ra |
+|---|---|---|---|
+| GET | `/api/scramble?mode=moves\|state` | — | `{moves, facelets}` |
+| POST | `/api/state` | `{scramble}` hoặc `{facelets}` | `{facelets, valid, error, stage}` |
+| POST | `/api/solve` | `{facelets, method, cross, ll}` | `{steps:[{stage,title,moves,explanation,case_view}], total}` |
+| POST | `/api/hint` | `{facelets, cross}` | `{stage, next_step, shortest, optimal, best_first_moves}` |
+| GET | `/api/algorithms` | — | các ca OLL/PLL + facelets của hình mẫu |
+| POST | `/api/search-lab` | `{scramble, engine}` | số nút theo độ sâu, h(s) dọc lời giải |
+
+## 3. Các giai đoạn
+
+| # | Giai đoạn | Kết quả người dùng thấy | Test |
+|---|---|---|---|
+| 0 | **Tách renderer**: `renderer3d.js` thành ES module dùng chung cho trang xuất tĩnh và app | không đổi gì (refactor) | test hiện có vẫn xanh; `node --test` cho phép biến đổi ma trận |
+| 1 | **Lớp API** `rubik/api.py` + `rubik serve` (ThreadingHTTPServer, chỉ 127.0.0.1) | `rubik serve` mở được trang trống | pytest cho từng hàm API; test tích hợp qua socket thật |
+| 2 | **Khối tương tác**: nút + phím tắt (R, U, …, Shift = ngược), hoàn tác/làm lại, lịch sử nước, nút xáo trộn | tự xoay khối trên web | `node --test`: lịch sử, hoàn tác |
+| 3 | **Nhập khối thật**: tô màu lưới; báo lỗi theo *định luật bị vi phạm* (góc bị xoay, cạnh bị lật, hai mảnh đổi chỗ) | nhập khối đang cầm trên tay | pytest: thông báo lỗi cho từng loại vi phạm |
+| 4 | **Giải & học**: bảng bước CFOP (đã có) + so sánh CFOP / hai pha / tối ưu (số nước, thời gian) | xem lời giải 3D, so sánh phương pháp | pytest API solve |
+| 5 | **Gợi ý trực tiếp**: nút "Gợi ý" trên khối đang xoay; tô sáng nước tối ưu tiếp theo; theo dõi tiến độ giai đoạn CFOP | học bằng cách tự làm | pytest API hint |
+| 6 | **Thư viện công thức & luyện tập**: thẻ OLL/PLL kèm hình nhìn từ trên (SVG); chế độ luyện: ra đề ngẫu nhiên, bấm giờ, kiểm tra | học thuộc 4LLL/PLL | pytest: mọi ca có hình mẫu hợp lệ |
+| 7 | **Phòng thí nghiệm tìm kiếm**: biểu đồ số trạng thái theo độ sâu; BFS vs IDDFS vs IDA* (số nút); h(s) so với khoảng cách thật dọc lời giải; tách pha 1/pha 2 | hiểu *vì sao* máy giải nhanh | pytest API search-lab |
+| 8 | *(tuỳ chọn)* **Bản tĩnh Pyodide**: bảng tra dựng sẵn (~8 MB) tải như file tĩnh | chia sẻ bằng một đường link | kiểm tra thủ công theo checklist |
+
+Thứ tự ưu tiên: 0 → 1 → 2 → 3 → 5 → 4 → 6 → 7 → 8 (khối tương tác + nhập khối + gợi ý là
+giá trị cốt lõi cho người chơi; phòng thí nghiệm phục vụ người học thuật toán).
+
+## 4. Nguyên tắc & rủi ro
+
+* **Không thêm phụ thuộc**: `http.server`, `json`, ES modules thuần, CSS 3D (đã chứng minh chạy).
+* **Hàm thuần trước, HTTP sau**: logic nằm ở `api.py` để test không cần mạng; server chỉ định tuyến.
+* **Một nguồn sự thật**: hình học + định nghĩa nước đi vẫn gửi từ Python sang JS.
+* **Tác vụ chậm**: lần đầu dựng bảng ~40 s → làm nóng khi khởi động server và hiện tiến độ;
+  giới hạn `timeout` cho hai pha và `max_depth` cho tối ưu.
+* **An toàn**: chỉ lắng nghe 127.0.0.1; kiểm tra kích thước & cú pháp đầu vào; mọi chuỗi từ
+  API được hiển thị bằng `textContent`, không chèn HTML.
+* **Kiểm thử giao diện**: không có trình duyệt tự động trong môi trường → tách logic JS khỏi
+  DOM để test bằng Node; phần DOM kiểm tra thủ công theo checklist trong PR.
