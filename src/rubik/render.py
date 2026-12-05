@@ -60,3 +60,26 @@ def net(cube: Cube, color: bool = True, letters: str = "faces") -> str:
     lines += [sep.join(row(f, r) for f in "LFRB") for r in range(3)]
     lines += [pad + row("D", r) for r in range(3)]
     return "\n".join(lines)
+
+
+def top_view(cube: Cube, color: bool = True, letters: str = "faces") -> str:
+    """The last layer seen from above, with the top row of each side face around it.
+
+    This is the picture cubers use to recognise OLL/PLL cases::
+
+           B B B
+         L U U U R
+         L U U U R
+         L U U U R
+           F F F
+    """
+    sep = "" if color else " "
+    blank = "  " if color else " "
+    s = lambda f, i: _sticker(cube.face(f)[i], color, letters)
+    u = cube.face("U")
+    lines = [blank + sep + sep.join(s("B", i) for i in (2, 1, 0))]
+    for r, (left, right) in enumerate(zip((0, 1, 2), (2, 1, 0))):
+        row = [s("L", left)] + [_sticker(u[3 * r + c], color, letters) for c in range(3)] + [s("R", right)]
+        lines.append(sep.join(row))
+    lines.append(blank + sep + sep.join(s("F", i) for i in (0, 1, 2)))
+    return "\n".join(lines)

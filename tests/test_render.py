@@ -44,3 +44,20 @@ def test_colour_net_uses_ansi_escape_codes():
 
 def test_colour_scheme_covers_every_face():
     assert set(COLOR_SCHEME) == set("URFDLB")
+
+
+def test_top_view_shows_the_last_layer_with_side_stickers():
+    from rubik.render import top_view
+
+    expected = "\n".join(
+        [
+            "  B B B",
+            "L U U U R",
+            "L U U U R",
+            "L U U U R",
+            "  F F F",
+        ]
+    )
+    assert top_view(Cube(), color=False) == expected
+    # After U the front row shows what was on the right.
+    assert top_view(Cube().apply("U"), color=False).splitlines()[-1] == "  R R R"

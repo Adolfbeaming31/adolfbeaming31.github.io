@@ -40,21 +40,23 @@ OLL_EDGES: tuple[Case, ...] = (
          "Chỉ có tâm đúng màu, không cạnh nào đúng: làm 'Line' rồi 'L-shape'."),
 )
 
+# Corner hints describe the *pattern*, not a hand position: the tutor prints a
+# top-view picture of the case already turned into the position the algorithm expects.
 OLL_CORNERS: tuple[Case, ...] = (
     Case("Sune", "R U R' U R U2 R'",
-         "Một góc đúng màu (cầm ở trước-trái); các góc còn lại có màu nhìn sang phải."),
+         "Đúng một góc đã đúng màu; ba góc còn lại cần xoay cùng một chiều (hình 'con cá')."),
     Case("Antisune", "R U2 R' U' R U' R'",
-         "Một góc đúng màu (cầm ở sau-phải); các góc còn lại có màu nhìn sang trái."),
+         "Đúng một góc đã đúng màu; ba góc còn lại xoay theo chiều ngược với Sune."),
     Case("H", "R U R' U R U' R' U R U2 R'",
-         "Không góc nào đúng; hai cặp 'đèn pha' ở mặt trái và mặt phải."),
+         "Không góc nào đúng màu; hai cặp 'đèn pha' nằm ở hai mặt đối diện."),
     Case("Pi", "R U2 R2 U' R2 U' R2 U2 R",
-         "Không góc nào đúng; một cặp đèn pha ở mặt trái, hai màu lệch ở mặt phải."),
+         "Không góc nào đúng màu; chỉ có một cặp đèn pha."),
     Case("Headlights", "R2 D R' U2 R D' R' U2 R'",
-         "Hai góc kề nhau đúng màu; cặp đèn pha nằm ở mặt trước."),
+         "Hai góc kề nhau đúng màu; hai góc kia tạo thành một cặp đèn pha."),
     Case("T", "r U R' U' r' F R F'",
-         "Hai góc kề nhau đúng màu (ở phía trái); màu của hai góc kia nhìn ra mặt trước và sau."),
+         "Hai góc kề nhau đúng màu; hai góc kia nhìn ra hai mặt đối diện (hình chữ T)."),
     Case("Bowtie", "F' r U R' U' r' F R",
-         "Hai góc chéo nhau đúng màu (hình nơ)."),
+         "Hai góc chéo nhau đúng màu (hình chiếc nơ)."),
 )
 
 # PLL hints describe *what the case swaps* (accurate for every orientation); the tutor
