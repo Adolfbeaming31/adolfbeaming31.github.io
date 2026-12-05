@@ -70,6 +70,8 @@ def test_algorithms_lists_cases_with_pictures():
             # The picture is the case itself: executing the algorithm solves it (up to AUF).
             after = Cube(case["facelets"]).apply(case["alg"])
             assert CubieCube.from_cube(after).cp[4:] == (4, 5, 6, 7)
+            # Shown the CFOP way: the last layer (on top) is yellow, i.e. the D colour.
+            assert case["facelets"][4] == "D"
 
 
 def test_responses_are_json_serialisable():

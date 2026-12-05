@@ -1,1 +1,374 @@
-/* placeholder */
+/*
+ * app.js — the web app's DOM layer.
+ *
+ * Responsibilities (and nothing more):
+ *   - wire buttons, keys and tabs to the 3D renderer and to the JSON API
+ *   - keep a queue of animated moves so fast taps never overlap
+ *   - show API results; every string from the server goes through textContent
+ *
+ * The thinking happens elsewhere: CubeModel (cube_model.js), CubeRenderer
+ * (renderer3d.js), pure helpers (app_logic.js) and the Python API (rubik/api.py).
+ */
+"use strict";
+{
+  const $ = (id) => document.getElementById(id);
+  const COLOR_NAMES = { U: "Trắng", D: "Vàng", F: "Xanh lá", B: "Xanh dương", R: "Đỏ", L: "Cam" };
+  const FACES = ["U", "R", "F", "D", "L", "B"];
+
+  let DATA = null;          // geometry, moves, colors, solved (from /api/model)
+  let view = null;          // CubeRenderer
+  const history = new MoveHistory();
+  let queue = Promise.resolve();
+  let playback = null;      // {start, flat, cursor, stale, playing}
+
+  // -- small helpers -------------------------------------------------------------
+  async function api(path, body) {
+    const options = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+    return data;
+  }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function moveChips(moves, idPrefix) {
+    const box = el("div", "moves");
+    moves.forEach((m, i) => { const c = el("span", "move", m); if (idPrefix) c.id = idPrefix + i; box.appendChild(c); });
+    if (!moves.length) box.appendChild(el("span", "move", "(bỏ qua)"));
+    return box;
+  }
+  function notice(box, text, kind) { box.replaceChildren(el("div", "notice " + (kind || ""), text)); }
+  async function busy(button, label, fn) {
+    const old = button.textContent;
+    button.disabled = true; button.textContent = label;
+    try { await fn(); } finally { button.disabled = false; button.textContent = old; }
+  }
+  const crossFace = () => faceOfColor(view.facelets(), $("crossColor").value) || "D";
+
+  // -- moving the cube -------------------------------------------------------------
+  /** Queue an animated move. `source` is "user", "undo" or "playback". */
+  function perform(token, source = "user") {
+    queue = queue.then(async () => {
+      await view.animate(token);
+      if (source === "user") history.push(token);
+      if (source !== "playback" && playback) playback.stale = true;
+      cubeChanged();
+    });
+    return queue;
+  }
+  function setState(facelets) {
+    queue = queue.then(() => { view.setState(facelets); history.clear(); cubeChanged(); });
+    return queue;
+  }
+
+  let stateTimer = null;
+  function cubeChanged() {
+    const hist = $("history");
+    hist.replaceChildren(...(history.moves.length ? history.moves.map((m) => el("span", "move", m))
+                                                   : [el("span", "empty", "Chưa có nước nào — hãy xoay thử!")]));
+    hist.scrollLeft = hist.scrollWidth;
+    renderPlayback();
+    clearTimeout(stateTimer);
+    stateTimer = setTimeout(refreshStage, 300);
+  }
+  async function refreshStage() {
+    const chip = $("stageChip");
+    try {
+      const s = await api("api/state", { facelets: view.facelets(), cross: crossFace() });
+      chip.className = "chip" + (s.solved ? " good" : "");
+      chip.textContent = !s.valid ? "Khối không hợp lệ" : s.solved ? "Đã giải xong" : `Giai đoạn: ${s.stage}`;
+    } catch (e) { chip.className = "chip bad"; chip.textContent = "Mất kết nối máy chủ"; }
+  }
+
+  // -- move pad & keyboard ------------------------------------------------------------
+  function buildPads() {
+    const pad = $("pad");
+    for (const suffix of ["", "'", "2"]) for (const f of FACES) addMoveButton(pad, f + suffix);
+    const pad2 = $("pad2");
+    for (const base of ["M", "E", "S", "x", "y", "z", "r", "u", "f", "l", "d", "b"]) {
+      for (const suffix of ["", "'"]) addMoveButton(pad2, base + suffix);
+    }
+  }
+  function addMoveButton(pad, token) {
+    const b = el("button", token.endsWith("'") ? "prime" : "", token);
+    b.setAttribute("aria-label", "Xoay " + token);
+    b.onclick = () => perform(token);
+    pad.appendChild(b);
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, select, textarea")) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const letter = (e.code || "").replace("Key", "");
+    const map = { U: "U", R: "R", F: "F", D: "D", L: "L", B: "B", M: "M", E: "E", S: "S", X: "x", Y: "y", Z: "z" };
+    if (map[letter]) { e.preventDefault(); perform(map[letter] + (e.shiftKey ? "'" : "")); }
+  });
+  function undo() { const t = history.undo(); if (t) perform(t, "undo"); }
+  function redo() { const t = history.redo(); if (t) perform(t, "undo"); }
+
+  // -- tab: solve -----------------------------------------------------------------------
+  async function solve() {
+    const out = $("solveOut");
+    const [method, ll] = $("method").value.split(":");
+    await busy($("solve"), "Đang giải…", async () => {
+      await queue;
+      try {
+        const data = await api("api/solve", { facelets: view.facelets(), method, ll, cross: crossFace() });
+        showSolution(data);
+      } catch (e) { notice(out, e.message, "bad"); }
+    });
+  }
+  function showSolution(data) {
+    const out = $("solveOut");
+    const flat = [];
+    data.steps.forEach((s, i) => s.moves.forEach((m) => flat.push({ move: m, step: i })));
+    playback = { start: data.start, flat, cursor: 0, stale: false, playing: false, steps: data.steps };
+    history.clear();
+    const summary = el("div", "summary");
+    summary.append(el("span", "big", String(data.count)), el("span", "", "nước"),
+                   el("span", "muted", `tìm trong ${data.seconds} giây`));
+    const max = Math.max(1, ...Object.values(data.by_stage));
+    const bars = el("div", "bars");
+    for (const [stage, n] of Object.entries(data.by_stage)) {
+      const row = el("div", "bar"), track = el("div", "track"), fill = el("div", "fill");
+      fill.style.width = (100 * n / max) + "%";
+      track.appendChild(fill);
+      row.append(el("span", "", stage), track, el("span", "n", String(n)));
+      bars.appendChild(row);
+    }
+    const player = el("div", "player");
+    const mk = (text, title, fn) => { const b = el("button", "", text); b.title = title; b.onclick = fn; player.appendChild(b); return b; };
+    mk("⏮", "Về đầu", () => jumpTo(0));
+    mk("◀", "Lùi một nước", stepBack);
+    const play = mk("▶ Chạy", "Chạy / dừng", togglePlay); play.id = "playBtn"; play.className = "primary";
+    mk("▶|", "Tiến một nước", stepForward);
+    player.appendChild(el("span", "status")).id = "playStatus";
+    const steps = el("div", "steps");
+    let offset = 0;
+    data.steps.forEach((s, i) => {
+      const card = el("div", "step"); card.id = "step-" + i;
+      const first = offset;
+      card.onclick = () => jumpTo(first);
+      card.append(el("div", "stage", s.stage), el("div", "title", s.title), moveChipsWithOffset(s.moves, offset));
+      if (s.case_view) card.insertAdjacentHTML("beforeend", topViewSVG(s.case_view, DATA.colors, 76));
+      card.appendChild(el("div", "explain", s.explanation));
+      offset += s.moves.length;
+      steps.appendChild(card);
+    });
+    out.replaceChildren(summary, bars, player, steps);
+    if (view.facelets() !== data.start) view.setState(data.start);
+    cubeChanged();
+  }
+  function moveChipsWithOffset(moves, offset) {
+    const box = moveChips(moves);
+    [...box.children].forEach((c, k) => { if (moves.length) c.id = "pm-" + (offset + k); });
+    return box;
+  }
+  function renderPlayback() {
+    if (!playback || !$("playStatus")) return;
+    const p = playback;
+    p.flat.forEach((_, i) => {
+      const c = $("pm-" + i);
+      if (c) c.className = "move" + (i < p.cursor ? " done" : "") + (i === p.cursor && !p.stale ? " current" : "");
+    });
+    const active = p.cursor < p.flat.length ? p.flat[p.cursor].step : p.steps.length - 1;
+    p.steps.forEach((_, i) => $("step-" + i).classList.toggle("active", i === active && !p.stale));
+    $("playStatus").textContent = p.stale ? "Khối đã thay đổi — bấm vào một bước để quay lại lời giải"
+                                          : `Nước ${p.cursor}/${p.flat.length}`;
+    $("playBtn").textContent = p.playing ? "⏸ Dừng" : "▶ Chạy";
+  }
+  async function stepForward() {
+    const p = playback;
+    if (!p || p.stale || p.cursor >= p.flat.length) return false;
+    const move = p.flat[p.cursor++].move;
+    await perform(move, "playback");
+    return true;
+  }
+  async function stepBack() {
+    const p = playback;
+    if (!p || p.stale || p.cursor === 0) return;
+    const move = invertToken(p.flat[--p.cursor].move);
+    await perform(move, "playback");
+  }
+  function jumpTo(target) {
+    const p = playback;
+    if (!p) return;
+    p.playing = false;
+    queue = queue.then(() => {
+      view.setState(p.start);
+      for (let i = 0; i < target; i++) view.model.apply(p.flat[i].move);
+      view.draw();
+      p.cursor = target; p.stale = false;
+      history.clear();
+      cubeChanged();
+    });
+  }
+  async function togglePlay() {
+    const p = playback;
+    if (!p || p.stale) return;
+    p.playing = !p.playing; renderPlayback();
+    while (p.playing && await stepForward()) { /* keep going */ }
+    p.playing = false; renderPlayback();
+  }
+
+  // -- tab: hint --------------------------------------------------------------------------
+  async function hint() {
+    const out = $("hintOut");
+    await busy($("hint"), "Đang suy nghĩ…", async () => {
+      await queue;
+      try {
+        const h = await api("api/hint", { facelets: view.facelets(), cross: crossFace() });
+        if (h.stage === "Solved") return notice(out, "Khối đã được giải xong. Bấm “Xáo trộn” để chơi tiếp!", "good");
+        const blocks = [el("div", "notice", `Giai đoạn hiện tại: ${h.stage}`)];
+        if (h.next_step) {
+          const b = el("div", "hint-block");
+          b.append(el("h3", "", "Bước CFOP tiếp theo — " + h.next_step.title), moveChips(h.next_step.moves));
+          if (h.next_step.case_view) b.insertAdjacentHTML("beforeend", topViewSVG(h.next_step.case_view, DATA.colors, 96));
+          b.appendChild(el("p", "muted", h.next_step.explanation));
+          const go = el("button", "primary", "Làm bước này");
+          go.onclick = () => h.next_step.moves.forEach((m) => perform(m));
+          b.appendChild(go);
+          blocks.push(b);
+        }
+        const s = el("div", "hint-block");
+        s.append(el("h3", "", `Lời giải ngắn nhất: ${h.shortest.moves.length} nước` +
+                              (h.shortest.optimal ? " (đã chứng minh tối ưu)" : " (gần tối ưu)")),
+                 moveChips(h.shortest.moves));
+        blocks.push(s);
+        if (h.best_first.distance > 0) {
+          const f = el("div", "hint-block");
+          f.appendChild(el("h3", "", `Còn đúng ${h.best_first.distance} nước. Nước nào cũng tối ưu:`));
+          const choices = el("div", "choices");
+          h.best_first.moves.forEach((m) => { const b = el("button", "", m); b.onclick = () => perform(m); choices.appendChild(b); });
+          f.appendChild(choices);
+          blocks.push(f);
+        }
+        out.replaceChildren(...blocks);
+      } catch (e) { notice(out, e.message, "bad"); }
+    });
+  }
+
+  // -- tab: edit (scramble text + colour net) -----------------------------------------------
+  let paint = "U";
+  let editor = null;  // array of 54 letters
+  function buildEditor() {
+    const palette = $("palette");
+    for (const c of FACES) {
+      const b = el("button", "swatch");
+      b.style.background = DATA.colors[c];
+      b.title = COLOR_NAMES[c]; b.setAttribute("aria-label", "Màu " + COLOR_NAMES[c]);
+      b.onclick = () => { paint = c; [...palette.children].forEach((x) => x.setAttribute("aria-pressed", x === b)); };
+      b.setAttribute("aria-pressed", c === paint);
+      palette.appendChild(b);
+    }
+    const net = $("net");
+    for (const cell of netLayout()) {
+      const b = el("button", cell.center ? "center" : "");
+      b.style.gridColumn = cell.x + 1; b.style.gridRow = cell.y + 1;
+      b.dataset.index = cell.index;
+      b.setAttribute("aria-label", `Ô ${cell.index}`);
+      if (!cell.center) b.onclick = () => { editor[cell.index] = paint; drawEditor(); };
+      net.appendChild(b);
+    }
+    loadEditor(DATA.solved);
+  }
+  function loadEditor(facelets) { editor = [...facelets]; drawEditor(); }
+  function drawEditor() {
+    for (const b of $("net").children) b.style.background = DATA.colors[editor[+b.dataset.index]];
+    const counts = colorCounts(editor.join(""));
+    $("counts").replaceChildren(...FACES.map((c) => el("span", counts[c] === 9 ? "" : "off", `${COLOR_NAMES[c]}: ${counts[c]}/9`)));
+  }
+  async function checkNet() {
+    const out = $("editOut");
+    try {
+      const s = await api("api/state", { facelets: editor.join(""), cross: "D" });
+      if (!s.valid) return notice(out, s.error, "bad");
+      await setState(s.facelets);
+      playback = null; $("solveOut").replaceChildren();
+      notice(out, "Hợp lệ! Khối 3D đã được cập nhật. Mở tab “Giải” hoặc “Gợi ý”.", "good");
+    } catch (e) { notice(out, e.message, "bad"); }
+  }
+  async function applyScramble() {
+    const out = $("editOut");
+    try {
+      const s = await api("api/state", { scramble: $("scrambleText").value });
+      await setState(s.facelets);
+      playback = null; $("solveOut").replaceChildren();
+      notice(out, "Đã áp dụng công thức lên khối 3D.", "good");
+    } catch (e) { notice(out, e.message, "bad"); }
+  }
+
+  // -- tab: algorithm library ---------------------------------------------------------------
+  async function buildAlgorithms() {
+    const data = await api("api/algorithms");
+    const sets = $("algSets");
+    const show = (group, button) => {
+      [...sets.children].forEach((b) => b.setAttribute("aria-pressed", b === button));
+      $("algCards").replaceChildren(...group.cases.map(card));
+    };
+    data.sets.forEach((group, i) => {
+      const b = el("button", "", `${group.name} (${group.cases.length})`);
+      b.onclick = () => show(group, b);
+      sets.appendChild(b);
+      if (i === 0) show(group, b);
+    });
+  }
+  function card(c) {
+    const box = el("div", "card");
+    box.insertAdjacentHTML("afterbegin", topViewSVG(c.facelets, DATA.colors, 96));
+    box.append(el("div", "name", c.name), el("div", "alg", c.alg), el("div", "hint", c.hint));
+    const actions = el("div", "actions");
+    const tryIt = el("button", "", "Đặt ca này");
+    tryIt.onclick = () => { setState(c.facelets); playback = null; };
+    const run = el("button", "primary", "Thực hiện");
+    run.onclick = () => c.moves.forEach((m) => perform(m));
+    actions.append(tryIt, run);
+    box.appendChild(actions);
+    return box;
+  }
+
+  // -- tabs & start-up -------------------------------------------------------------------------
+  function selectTab(name) {
+    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+    document.querySelectorAll(".tab").forEach((t) => { t.hidden = t.id !== "tab-" + name; });
+  }
+
+  async function start() {
+    DATA = await api("api/model");
+    view = new CubeRenderer($("scene"), DATA);
+    view.speed = +$("speed").value;
+    view.setState(DATA.solved);
+    const cross = $("crossColor");
+    for (const c of FACES) cross.appendChild(Object.assign(el("option", "", COLOR_NAMES[c]), { value: c }));
+    cross.value = "U";  // white cross: what most learners do
+    cross.onchange = cubeChanged;
+    buildPads();
+    buildEditor();
+    document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => selectTab(b.dataset.tab); });
+    $("undo").onclick = undo;
+    $("redo").onclick = redo;
+    $("speed").oninput = () => { view.speed = +$("speed").value; };
+    $("reset").onclick = () => { setState(DATA.solved); playback = null; $("solveOut").replaceChildren(); };
+    $("scramble").onclick = async () => {
+      const s = await api("api/scramble?length=20");
+      await setState(s.facelets);
+      playback = null;
+      notice($("solveOut"), "Xáo trộn: " + s.text, "");
+    };
+    $("solve").onclick = solve;
+    $("hint").onclick = hint;
+    $("fromCube").onclick = () => loadEditor(view.facelets());
+    $("editSolved").onclick = () => loadEditor(DATA.solved);
+    $("checkNet").onclick = checkNet;
+    $("applyScramble").onclick = applyScramble;
+    $("scrambleText").addEventListener("keydown", (e) => { if (e.key === "Enter") applyScramble(); });
+    cubeChanged();
+    buildAlgorithms().catch((e) => notice($("algCards"), e.message, "bad"));
+  }
+
+  start().catch((e) => { $("stageChip").textContent = "Không tải được: " + e.message; });
+}

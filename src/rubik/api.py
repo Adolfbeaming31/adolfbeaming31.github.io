@@ -20,6 +20,9 @@ from .visual import HTML_COLORS, model_data
 
 MAX_SCRAMBLE_CHARS = 600
 
+#: A solved cube held with yellow on top and green in front (z2 keeps the front face).
+LAST_LAYER_HOLD = Cube().apply("z2")
+
 #: Player-friendly explanation of every way a cube can be invalid.
 ERRORS_VI = {
     "counts": "Mỗi màu phải xuất hiện đúng 9 lần. Hãy đếm lại các ô màu.",
@@ -206,9 +209,10 @@ def algorithms() -> dict:
         sets.append({
             "name": name,
             "cases": [
-                {"name": c.name, "alg": c.alg, "hint": c.hint,
-                 # The case = what the algorithm solves = its inverse applied to a solved cube.
-                 "facelets": Cube().apply(invert(parse(c.alg))).facelets}
+                {"name": c.name, "alg": c.alg, "hint": c.hint, "moves": parse(c.alg),
+                 # The case = what the algorithm solves = its inverse applied to a solved
+                 # cube, held as in CFOP: white cross at the bottom, yellow last layer on top.
+                 "facelets": LAST_LAYER_HOLD.apply(invert(parse(c.alg))).facelets}
                 for c in cases
             ],
         })
