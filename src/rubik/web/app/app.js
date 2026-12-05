@@ -253,7 +253,8 @@
         }
         const s = el("div", "hint-block");
         s.append(el("h3", "", `Lời giải ngắn nhất: ${h.shortest.moves.length} nước` +
-                              (h.shortest.optimal ? " (đã chứng minh tối ưu)" : " (gần tối ưu)")),
+                              (h.shortest.optimal ? " (đã chứng minh tối ưu)"
+                                                  : ` (gần tối ưu; chắc chắn cần ít nhất ${h.shortest.lower_bound} nước)`)),
                  moveChips(h.shortest.moves));
         blocks.push(s);
         if (h.best_first.distance > 0) {

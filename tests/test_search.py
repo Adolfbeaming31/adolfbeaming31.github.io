@@ -101,3 +101,23 @@ def test_misplaced_pieces_heuristic_is_admissible_on_examples():
         assert h <= distance
     assert misplaced_pieces_heuristic(CubieCube()) == 0
     assert misplaced_pieces_heuristic(CubieCube().apply("R")) == 1
+
+
+def test_ida_star_reports_a_lower_bound():
+    # Every completed iteration proves "no solution this short": a lower bound.
+    start = scrambled("F2 U' R L")
+    found = iddfs(start, is_solved, FACE_TURNS, apply_facelets, max_depth=6)
+    assert found.lower_bound == 4 and not found.timed_out
+    too_deep = iddfs(start, is_solved, FACE_TURNS, apply_facelets, max_depth=2)
+    assert too_deep.path is None and too_deep.lower_bound == 3
+
+
+def test_ida_star_gives_up_at_the_deadline():
+    import time
+
+    start = scrambled("F2 U' R L B D2 F' U2")
+    started = time.monotonic()
+    result = iddfs(start, is_solved, FACE_TURNS, apply_facelets, max_depth=8, deadline=started + 0.2)
+    assert result.timed_out and result.path is None
+    assert 1 <= result.lower_bound <= 8      # what was proven before time ran out
+    assert time.monotonic() - started < 1.0

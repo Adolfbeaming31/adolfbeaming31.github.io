@@ -158,6 +158,10 @@ def pruning_table(name: str) -> bytearray:
     * ``phase2_corners`` (slice perm, corners)  — 24 × 40320, 10 moves
     * ``phase2_edges``   (slice perm, ud_edges) — 24 × 40320, 10 moves
     * ``corners``       corner permutation alone — 40320, 18 moves
+    * ``u_edges`` / ``d_edges``  positions and order of the 4 U (D) edges — 11880, 18 moves
+
+    The last two are tiny but matter for last-layer states: there the phase-1 tables
+    see "no twist, no flip, middle edges home" and answer 0, a useless bound.
     """
     if name == "phase1_twist":
         build = lambda: bfs_distances(slice_move_table(), 495, move_table("twist"), 2187,
@@ -170,9 +174,10 @@ def pruning_table(name: str) -> bytearray:
             slice_perm, corners, edges = phase2_tables()
             other = corners if name == "phase2_corners" else edges
             return bfs_distances(slice_perm, 24, other, 40320, 10, 0)
-    elif name == "corners":
+    elif name in ("corners", "u_edges", "d_edges"):
         trivial = array("H", bytes(2 * 18))  # a 1-valued dummy coordinate
-        build = lambda: bfs_distances(trivial, 1, move_table("corners"), 40320, 18, 0)
+        size = COORDS[name].size
+        build = lambda: bfs_distances(trivial, 1, move_table(name), size, 18, SOLVED[name])
     else:
         raise KeyError(name)
     return _cached(f"prune_{name}", "B", build)

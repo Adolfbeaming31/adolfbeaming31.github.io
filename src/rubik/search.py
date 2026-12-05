@@ -27,6 +27,7 @@ heuristic (see :mod:`rubik.kociemba`) reaches the 18–20 moves needed for a ful
 
 from __future__ import annotations
 
+import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Hashable, Iterable, Sequence, TypeVar
@@ -65,10 +66,18 @@ class SearchResult:
 
     :ivar path:  list of moves from start to goal, or ``None`` if none was found
     :ivar nodes: number of states expanded — the honest measure of search effort
+    :ivar lower_bound: (IDA*) the goal is *proven* to be at least this far away
+    :ivar timed_out: (IDA*) the deadline stopped the search before it finished
     """
 
     path: list[str] | None
     nodes: int
+    lower_bound: int = 0
+    timed_out: bool = False
+
+
+class _Timeout(Exception):
+    """Raised inside the recursion when the deadline has passed."""
 
 
 # ---------------------------------------------------------------------------
@@ -135,14 +144,15 @@ def count_states_by_depth(start: S, moves: Sequence[str], apply: ApplyFn, max_de
 # Iterative deepening (with and without a heuristic)
 # ---------------------------------------------------------------------------
 
-def iddfs(start: S, is_goal: GoalFn, moves: Sequence[str], apply: ApplyFn, max_depth: int = 8) -> SearchResult:
+def iddfs(start: S, is_goal: GoalFn, moves: Sequence[str], apply: ApplyFn, max_depth: int = 8,
+          deadline: float | None = None) -> SearchResult:
     """Iterative-deepening depth-first search.
 
     Run a depth-limited DFS with limit 0, 1, 2, ... The repeated work on shallow
     levels is cheap compared to the last level (a geometric series), and memory is
     only the current path. It is IDA* with the heuristic ``h = 0``.
     """
-    return ida_star(start, is_goal, moves, apply, lambda _s: 0, max_depth)
+    return ida_star(start, is_goal, moves, apply, lambda _s: 0, max_depth, deadline)
 
 
 def ida_star(
@@ -152,12 +162,19 @@ def ida_star(
     apply: ApplyFn,
     heuristic: HeuristicFn,
     max_depth: int = 20,
+    deadline: float | None = None,
 ) -> SearchResult:
     """Iterative-deepening A* (Korf, 1985) — the engine behind optimal cube solvers.
 
     ``heuristic(state)`` must be *admissible*: never larger than the true distance to
     the goal. Then any branch with ``depth + h > limit`` cannot reach the goal within
     the limit and is cut off, and the first solution found is optimal.
+
+    **Anytime use.** Each iteration that ends without a solution *proves* that no
+    solution of that length exists, so ``lower_bound`` grows as the search runs. With
+    a ``deadline`` (a :func:`time.monotonic` value) the search stops when time is up
+    and still reports what it proved. Combined with an upper bound from a fast
+    non-optimal solver, the two bounds meeting is a proof of optimality.
     """
     path: list[str] = []
     nodes = 0
@@ -169,6 +186,8 @@ def ida_star(
         if depth_left == 0 or heuristic(state) > depth_left:
             return False  # prune: the goal is provably out of reach
         nodes += 1
+        if deadline is not None and nodes & 0x3FF == 0 and time.monotonic() > deadline:
+            raise _Timeout
         for move in moves:
             if is_redundant(last, move):
                 continue
@@ -178,10 +197,15 @@ def ida_star(
             path.pop()
         return False
 
-    for limit in range(heuristic(start), max_depth + 1):
-        if dfs(start, limit, None):
-            return SearchResult(list(path), nodes)
-    return SearchResult(None, nodes)
+    bound = heuristic(start)
+    try:
+        for limit in range(bound, max_depth + 1):
+            if dfs(start, limit, None):
+                return SearchResult(list(path), nodes, limit)
+            bound = limit + 1  # proven: nothing within `limit` moves
+    except _Timeout:
+        return SearchResult(None, nodes, bound, timed_out=True)
+    return SearchResult(None, nodes, bound)
 
 
 # ---------------------------------------------------------------------------

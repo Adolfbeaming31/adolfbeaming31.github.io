@@ -127,7 +127,8 @@ def warm_up() -> None:
         move_table(name)
     slice_move_table()
     phase2_tables()
-    for name in ("phase1_twist", "phase1_flip", "phase2_corners", "phase2_edges", "corners"):
+    for name in ("phase1_twist", "phase1_flip", "phase2_corners", "phase2_edges", "corners",
+                 "u_edges", "d_edges"):
         pruning_table(name)
     cross_db()
     for slot in SLOTS:

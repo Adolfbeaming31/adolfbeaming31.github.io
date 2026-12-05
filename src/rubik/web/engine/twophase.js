@@ -13,7 +13,7 @@
 import * as coords from "./coords.js";
 import { FACE_TURNS } from "./cube.js";
 import { asCubie } from "./cubie.js";
-import { idaStar } from "./search.js";
+import { idaStar, now } from "./search.js";
 import { moveTable, phase2Tables, pruningTable, sliceMoveTable, SLICE_SOLVED_COMB } from "./tables.js";
 
 const FACE = Array.from({ length: 18 }, (_, m) => Math.floor(m / 3));
@@ -24,7 +24,6 @@ const PHASE2_FACE = PHASE2_MOVE_INDEX.map((m) => FACE[m]);
 const redundant = (lastFace, face) => lastFace === face || lastFace === face + 3;
 
 const STOP = Symbol("stop");  // thrown to unwind the recursion once we are done
-const now = () => performance.now() / 1000;
 
 class TwoPhaseSolver {
   constructor(cube, targetLength, timeout, maxLength) {
@@ -133,23 +132,42 @@ export function solve(cube, { targetLength = 20, timeout = 3.0, maxLength = 30 }
 
 // -- optimal solver: one IDA* over the whole cube ------------------------------------------------
 const OPTIMAL_COORDS = ["twist", "flip", "slice_sorted", "u_edges", "d_edges", "corners"];
+const OPTIMAL_PRUNING = ["phase1_twist", "phase1_flip", "corners", "u_edges", "d_edges"];
+
+/**
+ * Build every table the solvers use. Call it *before* starting a clock: a time
+ * budget is meant for searching, and the one-off build (~2 s) must not eat it.
+ */
+export function prepareTables() {
+  OPTIMAL_COORDS.forEach(moveTable);
+  sliceMoveTable();
+  phase2Tables();
+  [...OPTIMAL_PRUNING, "phase2_corners", "phase2_edges"].forEach(pruningTable);
+}
 const MOVE_INDEX = Object.fromEntries(FACE_TURNS.map((m, i) => [m, i]));
 
-/** A shortest solution (half-turn metric), or null if longer than maxDepth. */
-export function optimalSolve(cube, maxDepth = 11) {
+/** A shortest solution (half-turn metric), or null if longer than maxDepth (or out of time). */
+export const optimalSolve = (cube, maxDepth = 11, deadline = null) => optimalSearch(cube, maxDepth, deadline).path;
+
+/**
+ * IDA* over the whole cube: {path, nodes, lowerBound, timedOut}. The heuristic is the
+ * maximum of five pattern databases. A stronger heuristic only prunes more: the
+ * solution found (the first optimal one in move order) is the same.
+ */
+export function optimalSearch(cube, maxDepth = 11, deadline = null) {
   const c = verified(cube);
   const tables = OPTIMAL_COORDS.map(moveTable);
-  const pTwist = pruningTable("phase1_twist"), pFlip = pruningTable("phase1_flip"), pCorners = pruningTable("corners");
+  const [pTwist, pFlip, pCorners, pU, pD] = OPTIMAL_PRUNING.map(pruningTable);
   const goal = OPTIMAL_COORDS.map((n) => coords.SOLVED[n]);
   const apply = (state, move) => {
     const m = MOVE_INDEX[move];
     return state.map((v, k) => tables[k][v * 18 + m]);
   };
-  const heuristic = ([twist, flip, sliceSorted, , , corners]) => {
+  const heuristic = ([twist, flip, sliceSorted, uEdges, dEdges, corners]) => {
     const slc = Math.floor(sliceSorted / 24);
-    return Math.max(pTwist[slc * 2187 + twist], pFlip[slc * 2048 + flip], pCorners[corners]);
+    return Math.max(pTwist[slc * 2187 + twist], pFlip[slc * 2048 + flip], pCorners[corners], pU[uEdges], pD[dEdges]);
   };
   const isGoal = (s) => s.every((v, k) => v === goal[k]);
   const start = OPTIMAL_COORDS.map((n) => coords.COORDS[n].get(c));
-  return idaStar(start, isGoal, FACE_TURNS, apply, heuristic, maxDepth).path;
+  return idaStar(start, isGoal, FACE_TURNS, apply, heuristic, maxDepth, deadline);
 }

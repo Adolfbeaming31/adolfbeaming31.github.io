@@ -10,12 +10,13 @@ import { Cube } from "./cube.js";
 import { byStage, solveCfop } from "./cfop.js";
 import { CubieCube, InvalidCube } from "./cubie.js";
 import { invert, parse, randomScramble } from "./notation.js";
-import { BEST_FIRST_DEPTH, bestFirstMoves, cfopStage, hint as tutorHint, shortestSolution } from "./tutor.js";
-import { solve as twoPhase } from "./twophase.js";
-import { moveTable, phase2Tables, pruningTable, sliceMoveTable } from "./tables.js";
+import { BEST_FIRST_BUDGET, BEST_FIRST_DEPTH, bestFirstMoves, cfopStage, hint as tutorHint, shortestSolution } from "./tutor.js";
+import { prepareTables, solve as twoPhase } from "./twophase.js";
 import { solvePair, solveCross, SLOTS } from "./cfop.js";
 
 export const MAX_SCRAMBLE_CHARS = 600;
+/** Seconds the "shortest solution" method may spend proving optimality. */
+export const OPTIMAL_METHOD_BUDGET = 6.0;
 export const ERRORS_VI = DATA.errorsVi;
 /** A solved cube held with yellow on top and green in front. */
 const LAST_LAYER_HOLD = new Cube().apply("z2");
@@ -123,8 +124,9 @@ export function solve(payload) {
     moves = result.moves;
     summary = { "Pha 1": result.phase1.length, "Pha 2": result.phase2.length };
   } else {
-    const best = shortestSolution(cubie);
-    const label = best.optimal ? "đã chứng minh là ngắn nhất" : "gần tối ưu (khối quá xa để chứng minh tối ưu)";
+    const best = shortestSolution(cubie, OPTIMAL_METHOD_BUDGET);
+    const label = best.optimal ? "đã chứng minh là ngắn nhất"
+      : `gần tối ưu (chưa kịp chứng minh; chắc chắn cần ít nhất ${best.lowerBound} nước)`;
     steps = [step("Tối ưu", `Lời giải ngắn nhất — ${best.moves.length} nước`, best.moves,
                   `Tìm bằng IDA* với pattern database; ${label}.`)];
     moves = best.moves;
@@ -139,14 +141,14 @@ export function hint(payload) {
   verified(cube);
   const cross = choice(payload, "cross", FACE_OPTIONS, "D");
   const h = tutorHint(cube, cross);
-  const [distance, first] = bestFirstMoves(cube, BEST_FIRST_DEPTH);
+  const [distance, first] = bestFirstMoves(cube, BEST_FIRST_DEPTH, BEST_FIRST_BUDGET);
   let next = null;
   if (h.cfop !== null) {
     const s = h.cfop.steps.find((x) => x.moves.length);
     if (s) next = step(s.stage, s.title, s.moves, s.explanation, s.caseView);
   }
   return { stage: h.stage, text: h.text(), next_step: next,
-           shortest: { moves: h.shortest.moves, optimal: h.shortest.optimal },
+           shortest: { moves: h.shortest.moves, optimal: h.shortest.optimal, lower_bound: h.shortest.lowerBound },
            best_first: { distance, moves: first } };
 }
 
@@ -167,10 +169,7 @@ export function algorithms() {
 
 /** Build every table now (about a second), so the first solve or hint is instant. */
 export function warm() {
-  for (const name of ["twist", "flip", "slice_sorted", "u_edges", "d_edges", "corners", "ud_edges"]) moveTable(name);
-  sliceMoveTable();
-  phase2Tables();
-  for (const name of ["phase1_twist", "phase1_flip", "phase2_corners", "phase2_edges", "corners"]) pruningTable(name);
+  prepareTables();
   const solved = new CubieCube();
   solveCross(solved);
   for (const slot of Object.keys(SLOTS)) solvePair(solved, slot, [], 0);

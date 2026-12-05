@@ -19,6 +19,9 @@ from .notation import invert, parse, random_scramble
 from .visual import HTML_COLORS, model_data
 
 MAX_SCRAMBLE_CHARS = 600
+#: Seconds the "shortest solution" method may spend proving optimality (the player
+#: asked for exactly that, so it gets more time than a hint).
+OPTIMAL_METHOD_BUDGET = 10.0
 
 #: The algorithm library shown in the app: (title, name of the set in rubik.cfop.algorithms).
 ALGORITHM_SETS = (("OLL — cạnh", "OLL_EDGES"), ("OLL — góc", "OLL_CORNERS"), ("PLL", "PLL"))
@@ -165,8 +168,9 @@ def solve(payload: dict) -> dict:
     else:
         from .tutor import shortest_solution
 
-        best = shortest_solution(cubie)
-        label = "đã chứng minh là ngắn nhất" if best.optimal else "gần tối ưu (khối quá xa để chứng minh tối ưu)"
+        best = shortest_solution(cubie, budget=OPTIMAL_METHOD_BUDGET)
+        label = ("đã chứng minh là ngắn nhất" if best.optimal else
+                 f"gần tối ưu (chưa kịp chứng minh; chắc chắn cần ít nhất {best.lower_bound} nước)")
         steps = [_step("Tối ưu", f"Lời giải ngắn nhất — {len(best.moves)} nước", best.moves,
                        f"Tìm bằng IDA* với pattern database; {label}.")]
         moves, summary = best.moves, {"Tối ưu": len(best.moves)}
@@ -182,14 +186,14 @@ def solve(payload: dict) -> dict:
 
 
 def hint(payload: dict) -> dict:
-    from .tutor import best_first_moves
+    from .tutor import BEST_FIRST_BUDGET, best_first_moves
     from .tutor import hint as tutor_hint
 
     cube = read_cube(payload)
     _verified(cube)
     cross = _choice(payload, "cross", tuple("URFDLB"), "D")
     h = tutor_hint(cube, cross_face=cross)
-    distance, first = best_first_moves(cube, max_depth=7)
+    distance, first = best_first_moves(cube, max_depth=7, budget=BEST_FIRST_BUDGET)
     nxt = None
     if h.cfop is not None:
         steps = [s for s in h.cfop.steps if s.moves]
@@ -200,7 +204,8 @@ def hint(payload: dict) -> dict:
         "stage": h.stage,
         "text": h.text(),
         "next_step": nxt,
-        "shortest": {"moves": h.shortest.moves, "optimal": h.shortest.optimal},
+        "shortest": {"moves": h.shortest.moves, "optimal": h.shortest.optimal,
+                     "lower_bound": h.shortest.lower_bound},
         "best_first": {"distance": distance, "moves": first},
     }
 

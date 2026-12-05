@@ -59,3 +59,29 @@ def test_hint_combines_both_views():
 
 def test_hint_on_solved_cube():
     assert hint(Cube()).text() == "Khối Rubik đã được giải xong!"
+
+
+# The PLL cases that used to take ~50 s in the browser: the heuristics see a
+# last-layer state as almost solved (no twist, no flip, middle edges home), so proving
+# optimality needs an exhaustive search 12-14 moves deep.
+@pytest.mark.parametrize("name", ["E", "Na"])
+def test_shortest_solution_respects_its_time_budget_on_hard_pll_cases(name):
+    import time
+
+    from rubik.cfop.algorithms import PLL
+
+    alg = next(c.alg for c in PLL if c.name == name)
+    cube = Cube().apply(invert(parse(alg)))
+    started = time.monotonic()
+    result = shortest_solution(cube, budget=1.0)
+    assert time.monotonic() - started < 3.0
+    assert cube.apply(result.moves).is_solved()
+    # Not proven, but honest: a lower bound from the completed IDA* iterations.
+    assert not result.optimal and 1 <= result.lower_bound < len(result.moves)
+
+
+def test_best_first_moves_gives_up_at_the_budget():
+    from rubik.cfop.algorithms import PLL
+
+    alg = next(c.alg for c in PLL if c.name == "E")
+    assert best_first_moves(Cube().apply(invert(parse(alg))), max_depth=14, budget=0.5) == (-1, [])

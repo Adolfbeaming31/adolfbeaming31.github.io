@@ -30,6 +30,8 @@ The optimal solver
 :func:`rubik.search.ida_star`, with the maximum of several pattern databases as
 heuristic. It truly finds a shortest solution, but in pure Python only for states
 that are roughly 11 moves or closer to solved — perfect for hints near the end.
+Give it a ``deadline`` and it becomes an *anytime* search: it stops when time is up
+and reports the lower bound it proved (see :func:`optimal_search`).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from dataclasses import dataclass, field
 from . import coords
 from .cube import FACE_TURNS, Cube
 from .cubie import CubieCube
-from .search import ida_star
+from .search import SearchResult, ida_star
 from .tables import (
     SLICE_SOLVED_COMB,
     move_table,
@@ -210,18 +212,41 @@ def solve(cube: CubieCube | Cube, target_length: int = 20, timeout: float = 3.0,
 # ---------------------------------------------------------------------------
 
 _OPTIMAL_COORDS = ("twist", "flip", "slice_sorted", "u_edges", "d_edges", "corners")
+_OPTIMAL_PRUNING = ("phase1_twist", "phase1_flip", "corners", "u_edges", "d_edges")
 
 
-def optimal_solve(cube: CubieCube | Cube, max_depth: int = 11) -> list[str] | None:
-    """A shortest solution (half-turn metric), or ``None`` if longer than ``max_depth``.
+def prepare_tables() -> None:
+    """Load (or build) every table the solvers use.
+
+    Call this *before* starting a clock: a time budget is meant for searching, and the
+    one-off table build must not eat it.
+    """
+    for name in _OPTIMAL_COORDS:
+        move_table(name)
+    slice_move_table()
+    phase2_tables()
+    for name in _OPTIMAL_PRUNING + ("phase2_corners", "phase2_edges"):
+        pruning_table(name)
+
+
+def optimal_solve(cube: CubieCube | Cube, max_depth: int = 11, deadline: float | None = None) -> list[str] | None:
+    """A shortest solution (half-turn metric), or ``None`` if longer than ``max_depth``
+    (or not found before ``deadline``)."""
+    return optimal_search(cube, max_depth, deadline).path
+
+
+def optimal_search(cube: CubieCube | Cube, max_depth: int = 11, deadline: float | None = None) -> SearchResult:
+    """IDA* over the whole cube; the result also carries the proven lower bound.
 
     The state is the 6-tuple of coordinates in ``_OPTIMAL_COORDS``; together they
-    determine the cube completely. The heuristic is the maximum of three pattern
-    databases — a maximum of admissible heuristics is admissible.
+    determine the cube completely. The heuristic is the maximum of five pattern
+    databases — a maximum of admissible heuristics is admissible. A stronger heuristic
+    only prunes more: the solution found (the first optimal one in move order) is the
+    same.
     """
     c = _as_cubie(cube)
     tables = [move_table(name) for name in _OPTIMAL_COORDS]
-    p_twist, p_flip, p_corners = (pruning_table(n) for n in ("phase1_twist", "phase1_flip", "corners"))
+    p_twist, p_flip, p_corners, p_u, p_d = (pruning_table(n) for n in _OPTIMAL_PRUNING)
     goal = tuple(coords.SOLVED[name] for name in _OPTIMAL_COORDS)
 
     def apply(state: tuple[int, ...], move: str) -> tuple[int, ...]:
@@ -229,10 +254,10 @@ def optimal_solve(cube: CubieCube | Cube, max_depth: int = 11) -> list[str] | No
         return tuple(t[v * 18 + m] for t, v in zip(tables, state))
 
     def heuristic(state: tuple[int, ...]) -> int:
-        twist, flip, slice_sorted, _, _, corners = state
+        twist, flip, slice_sorted, u_edges, d_edges, corners = state
         slc = slice_sorted // 24
-        return max(p_twist[slc * 2187 + twist], p_flip[slc * 2048 + flip], p_corners[corners])
+        return max(p_twist[slc * 2187 + twist], p_flip[slc * 2048 + flip], p_corners[corners],
+                   p_u[u_edges], p_d[d_edges])
 
     start = tuple(coords.COORDS[name].get(c) for name in _OPTIMAL_COORDS)
-    result = ida_star(start, lambda s: s == goal, FACE_TURNS, apply, heuristic, max_depth)
-    return result.path
+    return ida_star(start, lambda s: s == goal, FACE_TURNS, apply, heuristic, max_depth, deadline)

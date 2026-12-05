@@ -175,7 +175,7 @@ def test_coordinates_agree_with_python(js):
 def test_pruning_tables_have_the_same_depth_histograms(js):
     from rubik.tables import pruning_table
 
-    names = ["phase1_twist", "phase1_flip", "phase2_corners", "phase2_edges", "corners"]
+    names = ["phase1_twist", "phase1_flip", "phase2_corners", "phase2_edges", "corners", "u_edges", "d_edges"]
     out = js(f"return {json.dumps(names)}.map((n) => {{ const h = {{}}; "
              "for (const d of tables.pruningTable(n)) h[d] = (h[d] || 0) + 1; return h; });")
     for name, histogram in zip(names, out):
@@ -245,3 +245,43 @@ def test_the_browser_proves_optimality_deeper_than_python(js):
     out = js(f"return await api.handle('hint', {json.dumps(payload)});")
     assert out["shortest"]["optimal"] and len(out["shortest"]["moves"]) == 9
     assert out["best_first"]["distance"] == 9 and "F'" in out["best_first"]["moves"]
+
+
+def test_ida_star_lower_bound_and_deadline_like_python(js):
+    out = js("""
+        const start = new cube.Cube().apply("F2 U' R L B D2 F' U2").facelets;
+        const apply = (s, m) => new cube.Cube(s).applyMove(m).facelets;
+        const solved = (s) => new cube.Cube(s).isSolved();
+        const r = search.iddfs(start, solved, cube.FACE_TURNS, apply, 8, search.now() + 0.2);
+        const short = search.iddfs(new cube.Cube().apply("F2 U' R L").facelets, solved, cube.FACE_TURNS, apply, 2);
+        return [r.timedOut, r.path, r.lowerBound >= 1, short.lowerBound];
+    """)
+    assert out == [True, None, True, 3]
+
+
+@pytest.mark.parametrize("name", ["E", "Na", "V", "Ua"])
+def test_pll_hints_answer_within_the_budget(js, name):
+    # These took 45-55 s each before the search got a time budget.
+    from rubik.cfop.algorithms import PLL
+
+    alg = next(c.alg for c in PLL if c.name == name)
+    facelets = Cube().apply(invert(parse(alg))).facelets
+    out = js(f"""
+        api.handle('warm');
+        const t = performance.now();
+        const h = api.handle('hint', {{facelets: {json.dumps(facelets)}, cross: 'D'}});
+        return [h, (performance.now() - t) / 1000];
+    """)
+    hint, seconds = out
+    assert seconds < 4.0
+    assert hint["stage"] == "PLL" and hint["next_step"]["stage"] == "PLL"
+    moves = hint["shortest"]["moves"]
+    assert Cube(facelets).apply(moves).is_solved()
+    assert hint["shortest"]["lower_bound"] <= len(moves)
+
+
+def test_the_time_budget_does_not_pay_for_building_tables(js):
+    # A cold engine (no "warm") still proves a 9-move hint optimal: the ~2 s table
+    # build happens before the clock starts.
+    out = js("""return tutor.shortestSolution(new cube.Cube().apply("R U F2 L D B2 R2 U2 F"));""")
+    assert out["optimal"] and len(out["moves"]) == 9

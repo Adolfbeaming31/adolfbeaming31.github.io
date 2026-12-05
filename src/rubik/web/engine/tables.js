@@ -89,7 +89,8 @@ export function bfsDistances(moveA, sizeA, moveB, sizeB, nMoves, goal) {
 /**
  * phase1_twist (slice, twist) 495×2187 · phase1_flip (slice, flip) 495×2048 ·
  * phase2_corners / phase2_edges (slice perm, corners / ud_edges) 24×40320 ·
- * corners 40320.
+ * corners 40320 · u_edges / d_edges 11880 (the 4 U / D edges: tiny, but the only
+ * tables that see anything in a last-layer state, where the phase-1 tables say 0).
  */
 export function pruningTable(name) {
   return cached("prune_" + name, () => {
@@ -104,7 +105,9 @@ export function pruningTable(name) {
         return bfsDistances(slicePerm, 24, name === "phase2_corners" ? cornersTable : edgesTable, 40320, 10, 0);
       }
       case "corners":
-        return bfsDistances(new Uint16Array(18), 1, moveTable("corners"), 40320, 18, 0);
+      case "u_edges":
+      case "d_edges":  // a 1-valued dummy coordinate times the real one
+        return bfsDistances(new Uint16Array(18), 1, moveTable(name), COORDS[name].size, 18, SOLVED[name]);
       default:
         throw new Error("unknown pruning table " + name);
     }

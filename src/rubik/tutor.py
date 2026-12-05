@@ -2,12 +2,20 @@
 
 A player stuck in the middle of a solve can get two very different kinds of help:
 
-1. **The machine's answer** — the shortest move sequence to solve the cube from here.
-   * Far from solved (more than ~10 moves): Kociemba's two-phase algorithm gives a
-     near-optimal answer in about a second.
-   * Close to solved: the optimal IDA* solver is fast enough, so we *prove* the answer
-     is shortest. We first ask two-phase for an upper bound ``L``; if ``L`` is small
-     the optimal search to depth ``L`` is cheap.
+1. **The machine's answer** — the shortest move sequence to solve the cube from here,
+   found by squeezing it between two bounds within a fixed *time budget*:
+   * an **upper bound** — two-phase finds *some* short solution almost instantly;
+   * a **lower bound** — optimal IDA* proves, depth after depth, "nothing shorter
+     than d exists". If it reaches the upper bound in time, the answer is proven
+     optimal; otherwise we keep the two-phase answer and say honestly how far from
+     optimal it can be.
+
+   Why a budget and not a depth limit? The cost of a proof depends on how well the
+   pattern databases see the state, not only on its distance. A last-layer (PLL)
+   state looks "almost solved" to them — no twist, no flip, middle edges home — so
+   proving a 14-move E-perm optimal means exhausting the tree 13 moves deep: tens of
+   seconds in the browser, minutes in Python, even though a random cube 20 moves away
+   is dismissed in a fraction of a second. A deadline bounds the wait for every state.
 2. **The teacher's answer** — which CFOP stage the player is in and the next step of
    the method. This is the hint that makes the player *better*, not just done.
 
@@ -17,62 +25,72 @@ starts an optimal solution — great for "which turn now?" questions.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from .cfop.solver import ROTATION_TO_BOTTOM, CfopSolution, Step, solve_cfop
 from .cfop.stages import SLOTS, cross_solved, f2l_solved, oll_solved, slot_solved, solved_up_to_auf
 from .cube import FACE_TURNS, Cube
 from .cubie import CubieCube
-from .twophase import optimal_solve, solve
+from .twophase import optimal_search, prepare_tables, solve
 
-#: An optimal search this deep is always cheap (~0.1 s), even on a far-away cube.
-CHEAP_DEPTH = 8
-#: Up to this many moves we run the optimal solver (pure Python stays around ~1 s).
-OPTIMAL_LIMIT = 10
+#: Seconds allowed for proving a hint optimal (pure Python is ~30x slower than the
+#: browser engine, which uses 1.5 s).
+SHORTEST_BUDGET = 3.0
+#: Seconds allowed for listing every optimal first move.
+BEST_FIRST_BUDGET = 3.0
 
 
 @dataclass
 class Shortest:
     moves: list[str]
-    optimal: bool  # True: proven shortest. False: two-phase, near-optimal.
+    optimal: bool         # True: proven shortest. False: two-phase, near-optimal.
+    lower_bound: int = 0  # proven: no solution shorter than this exists
 
 
-def shortest_solution(cube: Cube | CubieCube, optimal_limit: int = OPTIMAL_LIMIT,
-                      timeout: float = 3.0) -> Shortest:
-    """The shortest solution we can afford to find.
+def shortest_solution(cube: Cube | CubieCube, budget: float = SHORTEST_BUDGET) -> Shortest:
+    """The shortest solution we can find within ``budget`` seconds.
 
-    1. Optimal IDA* up to :data:`CHEAP_DEPTH` — if it succeeds, done (proven optimal).
-    2. Otherwise two-phase gives an upper bound ``L``. Two-phase stops at the first
-       solution of at most 20 moves, so ``L`` can be loose for nearly solved cubes.
-    3. If ``L <= optimal_limit``, optimal IDA* to depth ``L`` settles it.
+    1. Upper bound: two-phase (first solution of at most 20 moves, usually instant).
+    2. IDA* up to that length, until the deadline. Finishing means it found a shortest
+       solution (at worst one as long as the upper bound): proven optimal.
+    3. Out of time: keep the two-phase solution, with the lower bound IDA* proved.
     """
     c = CubieCube.from_cube(cube) if isinstance(cube, Cube) else cube
-    best = optimal_solve(c, max_depth=CHEAP_DEPTH)
-    if best is not None:
-        return Shortest(best, optimal=True)
-    upper = solve(c, timeout=timeout).moves
-    if len(upper) <= optimal_limit:
-        best = optimal_solve(c, max_depth=len(upper))
-        return Shortest(best if best is not None else upper, optimal=True)
-    return Shortest(upper, optimal=False)
+    if c == CubieCube():
+        return Shortest([], optimal=True, lower_bound=0)
+    prepare_tables()  # the budget is for searching, not for a one-off table build
+    deadline = time.monotonic() + budget
+    upper = solve(c, timeout=budget).moves
+    result = optimal_search(c, max_depth=len(upper), deadline=deadline)
+    if result.path is not None:
+        return Shortest(result.path, optimal=True, lower_bound=len(result.path))
+    return Shortest(upper, optimal=False, lower_bound=result.lower_bound)
 
 
-def best_first_moves(cube: Cube | CubieCube, max_depth: int = 8) -> tuple[int, list[str]]:
+def best_first_moves(cube: Cube | CubieCube, max_depth: int = 8,
+                     budget: float | None = None) -> tuple[int, list[str]]:
     """``(distance, moves)``: every move that starts *some* optimal solution.
 
-    Only for cubes within ``max_depth`` moves of solved, else ``(-1, [])``.
+    Only for cubes within ``max_depth`` moves of solved (and only if the 19 searches
+    finish within ``budget`` seconds), else ``(-1, [])`` — a partial list would
+    wrongly suggest that the missing moves are not optimal.
     """
     c = CubieCube.from_cube(cube) if isinstance(cube, Cube) else cube
     if c == CubieCube():
         return 0, []
-    best = optimal_solve(c, max_depth=max_depth)
-    if best is None:
+    prepare_tables()
+    deadline = None if budget is None else time.monotonic() + budget
+    best = optimal_search(c, max_depth=max_depth, deadline=deadline)
+    if best.path is None:
         return -1, []
-    d = len(best)
+    d = len(best.path)
     good = []
     for move in FACE_TURNS:
-        rest = optimal_solve(c * CubieCube.move(move), max_depth=d - 1)
-        if rest is not None and len(rest) == d - 1:
+        rest = optimal_search(c * CubieCube.move(move), max_depth=d - 1, deadline=deadline)
+        if rest.timed_out:
+            return -1, []
+        if rest.path is not None:
             good.append(move)
     return d, good
 
@@ -104,7 +122,8 @@ class Hint:
     def text(self) -> str:
         if self.stage == "Solved":
             return "Khối Rubik đã được giải xong!"
-        kind = "tối ưu (đã chứng minh ngắn nhất)" if self.shortest.optimal else "gần tối ưu (thuật toán hai pha)"
+        kind = ("tối ưu (đã chứng minh ngắn nhất)" if self.shortest.optimal else
+                f"gần tối ưu (thuật toán hai pha; chắc chắn cần ít nhất {self.shortest.lower_bound} nước)")
         lines = [f"Giai đoạn hiện tại: {self.stage}"]
         if self.cfop and self.cfop.steps[0].stage == "Rotation":
             lines.append(f"Trước tiên: {self.cfop.steps[0].explanation}")
