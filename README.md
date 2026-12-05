@@ -1,37 +1,79 @@
 # rubik-tutor — học Rubik bằng code
 
-Một bộ công cụ **mang tính giáo dục** cho khối Rubik 3×3, viết bằng Python thuần
-(không phụ thuộc thư viện ngoài) để mọi thuật toán đều nằm ngay trong repo và đọc được.
+Bộ công cụ **mang tính giáo dục** cho khối Rubik 3×3, viết bằng Python thuần (không
+phụ thuộc thư viện ngoài) để mọi thuật toán đều nằm ngay trong repo và đọc được.
 
-Dự án phục vụ hai nhóm người học:
-
-| Người học | Họ nhận được gì |
-|-----------|-----------------|
-| **Người chơi Rubik** | Gia sư CFOP: giải từng bước Cross → F2L → OLL → PLL kèm giải thích; gợi ý nước đi ngắn nhất; xem lời giải dạng 3D. |
+| Người học | Nhận được gì |
+|---|---|
+| **Người chơi Rubik** | Gia sư CFOP: giải từng bước Cross → F2L → OLL → PLL kèm giải thích tiếng Việt; gợi ý nước đi ngắn nhất; xem lời giải 3D có hoạt ảnh. |
 | **Người học lập trình / thuật toán** | Mô hình hoá không gian trạng thái, BFS / IDDFS / IDA*, pattern database, thuật toán hai pha Kociemba, TDD, code sạch. |
 
-## Lộ trình (mỗi bước là một commit có tính giáo dục)
-
-1. Khung dự án + quy trình TDD
-2. Mô hình hình học & mô hình facelet (54 nhãn dán)
-3. Ký hiệu Singmaster, thuật toán (algorithm) là dữ liệu
-4. Hiển thị trạng thái (terminal)
-5. Mô hình cubie & các bất biến của nhóm Rubik
-6. Máy tìm kiếm tổng quát: BFS, IDDFS, IDA*
-7. Kociemba hai pha: toạ độ, bảng nước đi, bảng cắt tỉa
-8. CFOP: Cross, F2L, OLL, PLL + gia sư giải thích
-9. Trực quan hoá 3D (HTML) và giao diện dòng lệnh
-
-## Quy trình làm việc: TDD
-
-Mỗi tính năng được phát triển theo vòng **Red → Green → Refactor**:
-
-1. **Red** — viết một test mô tả hành vi mong muốn; chạy và thấy nó *fail*.
-2. **Green** — viết lượng code tối thiểu để test *pass*.
-3. **Refactor** — làm sạch code khi test vẫn xanh.
+## Cài đặt
 
 ```bash
 uv venv .venv && uv pip install -e '.[dev]' --python .venv/bin/python
-.venv/bin/python -m pytest              # toàn bộ test
-.venv/bin/python -m pytest -m "not slow"  # bỏ qua test dựng bảng lớn
+# hoặc: python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ```
+
+Lần đầu chạy bộ giải, các bảng tra (pattern database) được dựng trong ~40 giây rồi lưu
+vào `~/.cache/rubik-tutor` (đổi bằng biến môi trường `RUBIK_TUTOR_CACHE`).
+
+## Dùng thử
+
+```bash
+rubik scramble                                  # xáo trộn ngẫu nhiên + hình net màu
+rubik show "R U R' U'"                          # vẽ khối sau một công thức
+rubik solve "R U F' L2 D B R' U2 F"             # gia sư CFOP (cross trắng, 4LLL)
+rubik solve "<xáo trộn>" --ll full-pll --html bai-giai.html   # mở file HTML để xem 3D
+rubik solve "<xáo trộn>" --method twophase      # gần tối ưu (~21 nước, ~1 giây)
+rubik solve "R U R' U' F2" --method optimal     # tối ưu tuyệt đối (gần đích)
+rubik hint "R U R' F"                           # đang kẹt? gợi ý bước tiếp theo
+rubik alg "R U R' U'"                           # nghịch đảo, gương, độ dài, bậc
+```
+
+Nhập khối thật đang cầm: `--facelets` + 54 chữ cái `U R F D L B` (màu của tâm từng mặt),
+thứ tự mặt U, R, F, D, L, B, mỗi mặt đọc từ trái sang phải, trên xuống dưới.
+
+## Kiến trúc
+
+```
+geometry ─► cube (facelet) ─► notation        Bài 1: mô hình hoá trạng thái
+                │
+                ├─► cubie ─► coords ─► tables ─► twophase      Bài 2: tìm kiếm
+                │                                  ▲
+                ├─► search (BFS, IDDFS, IDA*) ─────┘
+                │
+                ├─► cfop/ (pieces, stages, cross, f2l,         Bài 3: CFOP
+                │          algorithms, last_layer, solver)
+                │
+                ├─► tutor (gợi ý)   render (terminal)   visual + web/ (3D HTML)
+                └─► cli
+```
+
+Tầng dưới không biết tầng trên. Máy tìm kiếm trong `search.py` không biết gì về khối
+Rubik nên được tái sử dụng cho toàn khối, cho cross và cho từng cặp F2L.
+
+## Giáo trình
+
+| Bài | Nội dung |
+|---|---|
+| [Bài 1 — Mô hình hoá trạng thái](docs/01-mo-hinh-trang-thai.md) | facelet, nước đi là hoán vị, ba định luật của khối Rubik, toạ độ |
+| [Bài 2 — Máy tìm kiếm](docs/02-tim-kiem.md) | BFS/IDDFS/IDA*, cắt tỉa, pattern database, hai pha Kociemba |
+| [Bài 3 — CFOP](docs/03-cfop.md) | lộ trình học cho người chơi, nhận diện trường hợp |
+| [Bài 4 — TDD và code sạch](docs/04-tdd-va-clean-code.md) | đọc lịch sử git như một khoá học, kỹ thuật test |
+
+Ví dụ chạy được: `examples/state_space.py` (không gian trạng thái bùng nổ ra sao),
+`examples/compare_search.py` (BFS vs IDDFS vs IDA*).
+
+## Quy trình: TDD
+
+Mỗi tính năng theo vòng **Red → Green → Refactor**, và mỗi commit là một bài học
+(`git log --reverse`).
+
+```bash
+.venv/bin/python -m pytest                  # toàn bộ (~20 giây khi đã có bảng tra)
+.venv/bin/python -m pytest -m "not slow"    # chỉ test nhanh (không cần bảng tra)
+```
+
+Quy ước: mã nguồn và chú thích bằng tiếng Anh (chuẩn chung của ngành); tài liệu và nội
+dung hiển thị cho người chơi bằng tiếng Việt.
